@@ -1,0 +1,13 @@
+name = "trade-republic-quotes"
+main = "cloudflare-worker.js"
+compatibility_date = "2026-12-18"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[vars]
+# Restrict to your GitHub Pages origin (localhost is also allowed automatically)
+ALLOWED_ORIGINS = "https://smeraldi-guci.github.io"
