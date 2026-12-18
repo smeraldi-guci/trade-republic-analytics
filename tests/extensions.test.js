@@ -200,5 +200,45 @@
     assert(JSON.stringify(after.isinSummary) === beforeIsinJson, "isinSummary must remain byte-identical");
   });
 
+  /* === 4. Live Quotes & Per-ISIN ETF History Carry-Forward === */
+  test("Engine: livePrices precedence and per-ISIN ETF history carry-forward across weekends", () => {
+    const withLive = engine.computeAnalytics(sample, {
+      startDate: meta.defaultStartDate,
+      endDate: meta.defaultEndDate,
+      method: "PMC",
+      livePrices: { IE0000000004: 168.0 },
+      etfPriceHistoryByIsin: {
+        IE0000000004: {
+          "2026-10-26": 160.0,
+          "2026-10-28": 164.0,
+          "2026-10-30": 168.0,
+        },
+      },
+    });
+    const etfPos = withLive.openPositions.find((p) => p.isin === "IE0000000004");
+    assert(etfPos && etfPos.priceSource === "live", "ETF should use live price when no manual override");
+    assertClose(etfPos.currentPrice, 168.0, 0.001, "ETF live price");
+    assertClose(withLive.periodSummary.etfVirtualReturnPct, 0.05, 0.0005, "ETF virtual return (+5%)");
+
+    // Weekend 2026-10-31 should carry forward Friday 2026-10-30 close (168.0 => +5%)
+    const oct29 = withLive.charts.returnTimeline.find((r) => r.date === "2026-10-29");
+    const oct31 = withLive.charts.returnTimeline.find((r) => r.date === "2026-10-31");
+    assert(oct29 && oct31, "Timeline should contain Oct 29 and Oct 31");
+    assertClose(oct29.etfReturnPct, 0.025, 0.0005, "Oct 29 should carry forward Oct 28 close (164/160 - 1 = 2.5%)");
+    assertClose(oct31.etfReturnPct, 0.05, 0.0005, "Oct 31 should carry forward Oct 30 close (168/160 - 1 = 5.0%)");
+
+    // Manual override must beat livePrices
+    const withOverride = engine.computeAnalytics(sample, {
+      startDate: meta.defaultStartDate,
+      endDate: meta.defaultEndDate,
+      method: "PMC",
+      customPrices: { IE0000000004: 176.0 },
+      livePrices: { IE0000000004: 168.0 },
+    });
+    const etfOver = withOverride.openPositions.find((p) => p.isin === "IE0000000004");
+    assert(etfOver && etfOver.priceSource === "manual", "Manual customPrices must take precedence over livePrices");
+    assertClose(withOverride.periodSummary.etfVirtualReturnPct, 0.1, 0.0005, "Manual override return (+10%)");
+  });
+
   global.__EXTENSION_TEST_RESULTS__ = results;
 })(window);
