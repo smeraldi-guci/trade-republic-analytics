@@ -1,56 +1,58 @@
 # Trade Republic Analytics
 
-**Web app client-side (100% locale e privata)** per analizzare gli export CSV di **Trade Republic** con dashboard personalizzabile, calcolo P&L in regime **PMC (Prezzo Medio di Carico)** e **FIFO**, **Cassetto Fiscale** di riconciliazione e **Trade Coach**.
+**Client-side web app (100% local & private)** for analyzing **Trade Republic** CSV exports with a customizable dashboard, P&L calculation using **Weighted Average Cost (PMC)** and **FIFO**, a **Tax Backpack** for reconciliation, and **Trade Coach**.
 
-> **Privacy-first:** nessun backend, nessun database esterno, nessun tracciamento. I tuoi file CSV vengono elaborati esclusivamente nel tuo browser e salvati solo in `localStorage`.
+> **Privacy-first:** no backend, no external database, no tracking. Your CSV files are processed exclusively in your browser and saved only in `localStorage`.
 
----
-
-## Funzionalità principali (v1.0.0)
-
-- **Importazione CSV multi-file & multi-anno:** drag & drop di uno o più file CSV insieme, incolla testo, riconoscimento automatico del formato (`Movimenti_TR`, export `pytr` / Trade Republic), mappatura colonne interattiva e aggiunta incrementale con **deduplica automatica**.
-- **Filtri rapidi per Anno & Intervallo Date:** selettore dinamico per anno (`Tutti gli anni`, `2026`, `2025`, ...) con calcolo **PMC/FIFO cross-anno** coerente dallo storico completo.
-- **Dashboard personalizzabile (Drag & Drop):** due aree separate (**Riquadri KPI** e **Grafici & Widget**), spostamento/rimozione card, catalogo di **16 KPI** e **10 Grafici/Widget** (Curva Equity Lordo vs Netto, Rendimento Azioni vs ETF, Barre Mensili, Waterfall costi, Allocazione Portafoglio, P&L per Titolo/ISIN, P&L per singolo Trade, Quotazione ETF modificabile live) e ripristino default in un clic.
-- **Legenda colori semantica unificata:** Verde (Guadagno Netto), Blu (Guadagno Lordo), Viola (Rendimento Positivo ETF), Rosso (Perdite & ETF Negativo), Ambra (Commissioni & Tasse), Ciano (Interessi & Dividendi), Grigio/Neutro (Pareggio & Flussi).
-- **Riepilogo Periodo, Portafoglio Aperto, Riepilogo per ISIN & Operazioni Chiuse:** Win Rate, Holding Medio, Fee/Lordo, Media/Trade, prezzi modificabili live per P&L non realizzato ed export CSV pulito.
-- **Cassetto Fiscale (Stima & Riconciliazione — Solo Trading):** stima plus/minusvalenze PMC vs FIFO, zainetto manuale per minusvalenze pregresse/esterne, riconciliazione scostamenti rispetto ai PDF ufficiali ed export Audit (CSV, JSON, Stampa) con `transaction_id` collegati.
-- **Suggerimenti (Trade Coach & Costi):** analisi incidenza commissioni/tasse, rilevamento ticket piccoli, ISIN con alto rapporto fee/profitto, re-entry ravvicinati e raccomandazioni ordinate per impatto.
-- **Feedback zero-backend & Tutorial interattivo:** onboarding guidato alla prima apertura (riapribile da *Guida*), bilingue **IT / EN** e modalità **Light / Dark**.
+**Live App:** [https://smeraldi-guci.github.io/trade-republic-analytics/](https://smeraldi-guci.github.io/trade-republic-analytics/)
 
 ---
 
-## Avvio rapido in locale
+## Key Features (v1.0.0)
 
-Non serve installare Node.js né alcuna dipendenza:
+- **Multi-file & Multi-year CSV Import:** drag & drop one or more CSV files at once, paste raw text, automatic format detection (`Movimenti_TR`, `pytr` / Trade Republic exports), interactive column mapping, and incremental imports with **automatic deduplication**.
+- **Quick Year & Date Range Filters:** dynamic year selector (`All years`, `2026`, `2025`, ...) with consistent cross-year **PMC/FIFO** calculations computed from your full transaction history.
+- **Customizable Dashboard (Drag & Drop):** two dedicated areas (**KPI Tiles** and **Charts & Widgets**), move/remove cards freely, a catalog of **16 KPIs** and **10 Charts/Widgets** (Gross vs Net Equity Curve, Stocks vs ETFs Performance, Monthly Bars, Cost Waterfall, Portfolio Allocation, P&L by Asset/ISIN, P&L per Trade, live-editable ETF quotes), and one-click reset to defaults.
+- **Unified Semantic Color Legend:** Green (Net Profit), Blue (Gross Profit), Purple (Positive ETF Return), Red (Losses & Negative ETF Return), Amber (Fees & Taxes), Cyan (Interest & Dividends), Gray/Neutral (Breakeven & Cash Flows).
+- **Period Summary, Open Portfolio, ISIN Summary & Closed Trades:** Win Rate, Average Holding Time, Fees/Gross ratio, Average per Trade, live-editable prices for unrealized P&L, and clean CSV export.
+- **Tax Backpack (Estimate & Reconciliation — Trading Only):** capital gains/losses estimation comparing PMC vs FIFO, manual carryforward bucket for prior/external losses, discrepancy reconciliation against official PDF tax statements, and Audit exports (CSV, JSON, Print) linked by `transaction_id`.
+- **Insights (Trade Coach & Costs):** fee/tax impact analysis, small-ticket detection, high fee-to-profit ISIN alerts, quick re-entry detection, and recommendations ranked by impact.
+- **Zero-backend Feedback & Interactive Tutorial:** guided onboarding on first launch (re-openable anytime from *Guide*), bilingual **IT / EN** interface, and **Light / Dark** mode.
 
-1. **Modalità diretta (offline):** fai doppio clic su `index.html`.
-2. **Server locale PowerShell (Windows):**
+---
+
+## Quick Start (Local)
+
+No Node.js or external dependencies required:
+
+1. **Direct mode (offline):** double-click `index.html`.
+2. **Local PowerShell server (Windows):**
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\serve.ps1
    ```
-   Poi apri `http://localhost:8765/`.
+   Then open `http://localhost:8765/`.
 
 ---
 
-## Pubblicazione gratuita su GitHub Pages
+## Free Hosting on GitHub Pages
 
-1. Carica questa cartella in un repository GitHub (branch `main`).
-2. Vai in **Settings → Pages → Build and deployment**.
-3. Seleziona **Source:** `Deploy from a branch`, **Branch:** `main`, cartella `/ (root)` e salva.
-4. Dopo ~1 minuto l'app è disponibile pubblicamente con HTTPS su `https://<tuo-username>.github.io/<nome-repo>/`.
+1. Upload this folder to a GitHub repository (`main` branch).
+2. Go to **Settings → Pages → Build and deployment**.
+3. Set **Source** to `Deploy from a branch`, **Branch** to `main`, folder to `/ (root)`, and save.
+4. After ~1 minute, the app will be publicly available over HTTPS at `https://<your-username>.github.io/<repo-name>/`.
 
 ---
 
-## Test unitari
+## Unit Tests
 
-Apri `tests/test-runner.html` nel browser (o `http://localhost:8765/tests/test-runner.html`) per eseguire la suite di test sui moduli fiscali, Trade Coach e invarianti di calcolo (basata su dati sintetici anonimizzati).
+Open `tests/test-runner.html` in your browser (or `http://localhost:8765/tests/test-runner.html`) to run the test suite covering the tax modules, Trade Coach, and calculation invariants (based on anonymized synthetic data).
 
 ---
 
 ## Disclaimer
 
-> *Stima gestionale e di riconciliazione: questa applicazione non è affiliata a Trade Republic Bank GmbH e non sostituisce il prospetto fiscale ufficiale o il parere di un commercialista.*
+> *Management and reconciliation estimate only: this application is not affiliated with Trade Republic Bank GmbH and does not replace official tax statements or advice from a qualified tax advisor.*
 
-## Licenza
+## License
 
-Distribuito sotto licenza [MIT](LICENSE).
+Distributed under the [MIT](LICENSE) License.
