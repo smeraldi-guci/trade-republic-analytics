@@ -285,7 +285,15 @@
             <h2 class="card-title" data-i18n="openPositionsTitle">Posizioni Attualmente Aperte</h2>
             <p class="card-sub" data-i18n="openPositionsHint">Inserisci il prezzo di mercato attuale per calcolare il P&amp;L non realizzato in tempo reale.</p>
           </div>
+          <div class="table-toolbar">
+            <button type="button" id="btnPortfolioRefreshQuotes" class="btn btn-secondary btn-sm js-refresh-quotes">
+              <svg class="ui-icon js-refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span data-i18n="quoteRefreshBtn">Aggiorna prezzi</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm js-toggle-quote-settings" data-i18n="quoteSettingsBtn">Worker</button>
+          </div>
         </div>
+        <div id="portfolioQuoteConfig"></div>
         <div class="table-wrap">
           <table class="data-table" id="tableOpenPositions"></table>
         </div>
@@ -811,6 +819,7 @@
   <script defer src="js/tradeCoach.js"></script>
   <script defer src="js/extensionsUI.js"></script>
   <script defer src="js/feedback.js"></script>
+  <script defer src="js/quoteTracker.js"></script>
   <script defer src="js/app.js"></script>
 </body>
 </html>
