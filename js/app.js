@@ -138,6 +138,7 @@
     pendingMapping: null,
     pendingFormat: "",
     pendingMovements: [],
+    lastAnalytics: null,
   };
 
   function $(id) {
@@ -367,13 +368,27 @@
       btn.classList.toggle("active", btn.getAttribute("data-method") === state.method);
     });
 
+    const qt = TRApp.quoteTracker;
     const analytics = TRApp.engine.computeAnalytics(state.movements, {
       startDate: state.startDate,
       endDate: state.endDate,
       method: state.method,
       customPrices: state.customPrices,
+      livePrices: qt ? qt.getLivePricesMap() : {},
       etfPriceHistory: {},
+      etfPriceHistoryByIsin: qt ? qt.getHistoryByIsin() : {},
     });
+    state.lastAnalytics = analytics;
+
+    const portBtn = $("btnPortfolioRefreshQuotes");
+    if (portBtn && qt) {
+      const busy = qt.isLoading();
+      portBtn.disabled = busy;
+      const ic = portBtn.querySelector(".js-refresh-icon");
+      if (ic) ic.classList.toggle("is-spinning", busy);
+      const sp = portBtn.querySelector("span");
+      if (sp) sp.textContent = busy ? t("quoteRefreshing") : t("quoteRefreshBtn");
+    }
 
     renderDashboard(analytics);
     renderPeriodSummary(analytics);
@@ -383,6 +398,89 @@
     renderLedger(analytics);
     if (TRApp.extensionsUI && TRApp.extensionsUI.render) {
       TRApp.extensionsUI.render(analytics, state);
+    }
+  }
+
+  function formatQuoteClock(iso) {
+    if (!iso) return "";
+    const dt = new Date(iso);
+    if (!Number.isFinite(dt.getTime())) return "";
+    return dt.toLocaleTimeString(TRApp.i18n.getLang() === "en" ? "en-GB" : "it-IT", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function buildQuoteSourceTag(pos) {
+    const t = TRApp.i18n.t;
+    const qt = TRApp.quoteTracker;
+    if (pos.priceSource === "manual") {
+      return `<span class="quote-source-tag quote-source-manual">${escapeHtml(t("quoteSourceManual"))}</span>`;
+    }
+    if (pos.priceSource === "live") {
+      const meta = qt ? qt.getQuoteMeta(pos.isin) : null;
+      const sym = meta && meta.symbol ? ` · ${meta.symbol}` : "";
+      return `<span class="quote-source-tag quote-source-live" title="${escapeHtml(meta && meta.exchange ? meta.exchange : "Live")}">${escapeHtml(t("quoteSourceLive") + sym)}</span>`;
+    }
+    return `<span class="quote-source-tag quote-source-csv">${escapeHtml(t("quoteSourceCsv"))}</span>`;
+  }
+
+  function buildQuoteConfigPanelHtml() {
+    const t = TRApp.i18n.t;
+    const qt = TRApp.quoteTracker;
+    if (!qt || !qt.isSettingsOpen()) return "";
+    const curUrl = qt.getWorkerUrl();
+    return `
+      <div class="quote-config-panel">
+        <label style="font-size:0.78rem;font-weight:700;color:var(--text)">${escapeHtml(t("quoteWorkerLabel"))}</label>
+        <div class="quote-config-row">
+          <input type="url" class="quote-url-input js-quote-worker-url" placeholder="${escapeHtml(t("quoteWorkerPlaceholder"))}" value="${escapeHtml(curUrl)}" />
+          <button type="button" class="btn btn-primary btn-sm js-save-quote-worker">${escapeHtml(t("quoteWorkerSave"))}</button>
+        </div>
+        <div class="quote-config-hint">${escapeHtml(t("quoteWorkerHint"))}</div>
+      </div>`;
+  }
+
+  async function refreshLiveQuotes(opts = {}) {
+    const qt = TRApp.quoteTracker;
+    const t = TRApp.i18n.t;
+    if (!qt) return;
+
+    if (!qt.isConfigured()) {
+      if (!opts.silent) {
+        qt.setSettingsOpen(true);
+        renderAll();
+        showToast(t("quoteToastNoWorker"));
+      }
+      return;
+    }
+
+    const openPositions = (state.lastAnalytics && state.lastAnalytics.openPositions) || [];
+    if (openPositions.length === 0) return;
+
+    const allDates = state.movements.map((m) => m.date).filter(Boolean).sort();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const maxEnd = state.endDate && state.endDate > todayIso ? state.endDate : todayIso;
+    const dateRange = {
+      startDate: allDates[0] || state.startDate || "",
+      endDate: maxEnd,
+    };
+
+    const res = await qt.fetchQuotesForPositions(openPositions, dateRange, {
+      force: Boolean(opts.force),
+      onStateChange: () => renderAll(),
+    });
+
+    if (opts.silent || (res && res.cached) || (res && res.reason === "BUSY")) return;
+
+    if (res && res.ok) {
+      if (res.failedIsins && res.failedIsins.length > 0) {
+        showToast(t("quoteToastPartial", { ok: res.resolvedCount, tot: res.totalCount }));
+      } else {
+        showToast(t("quoteToastSuccess", { ok: res.resolvedCount, tot: res.totalCount }));
+      }
+    } else if (res && res.error) {
+      showToast(t("quoteToastError", { err: res.error }));
     }
   }
 
@@ -590,7 +688,18 @@
           <button type="button" class="seg-btn ${state.allocMode === "asset" ? "active" : ""}" data-alloc="asset">${escapeHtml(t("allocByAsset"))}</button>
         </div>`,
       },
-      etfQuote: { title: t("etfPriceWidgetTitle"), sub: t("etfPriceWidgetSub"), boxCls: "etf-widget-body" },
+      etfQuote: {
+        title: t("etfPriceWidgetTitle"),
+        sub: t("etfPriceWidgetSub"),
+        boxCls: "etf-widget-body",
+        extraHeader: `<div class="quote-toolbar">
+          <button type="button" class="btn btn-secondary btn-sm js-refresh-quotes" ${TRApp.quoteTracker && TRApp.quoteTracker.isLoading() ? "disabled" : ""}>
+            <svg class="ui-icon ${TRApp.quoteTracker && TRApp.quoteTracker.isLoading() ? "is-spinning" : ""}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span>${escapeHtml(TRApp.quoteTracker && TRApp.quoteTracker.isLoading() ? t("quoteRefreshing") : t("quoteRefreshBtn"))}</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm js-toggle-quote-settings">${escapeHtml(t("quoteSettingsBtn"))}</button>
+        </div>`,
+      },
       isinBar: { title: t("chartIsinBarTitle"), sub: t("chartIsinBarSub"), boxCls: "chart-box" },
       tradePl: { title: t("chartTradePlTitle"), sub: t("chartTradePlSub"), boxCls: "chart-box" },
       openTop: { title: t("widgetOpenTopTitle"), sub: t("widgetOpenTopSub"), boxCls: "table-wrap" },
@@ -630,14 +739,23 @@
         TRApp.charts.renderDonutChart(el, allocSlices, i18n);
       } else if (id === "etfQuote") {
         const etfs = a.openPositions.filter((pos) => pos.assetClass === "FUND");
+        const qt = TRApp.quoteTracker;
+        const configHtml = buildQuoteConfigPanelHtml();
+        const lastIso = qt ? qt.getLastFetchTime() : null;
+        const metaLineHtml = lastIso
+          ? `<div class="quote-meta-line"><span>${escapeHtml(t("quoteUpdatedAt", { time: formatQuoteClock(lastIso) }))}</span></div>`
+          : "";
         if (etfs.length === 0) {
-          el.innerHTML = `<div class="chart-empty">${escapeHtml(t("noOpenPositions"))}</div>`;
+          el.innerHTML = `${configHtml}<div class="chart-empty">${escapeHtml(t("noOpenPositions"))}</div>`;
         } else {
-          el.innerHTML = etfs
-            .map((etf) => {
-              const plClass = clsEtf(etf.unrealizedPl);
-              const badgeClass = etf.unrealizedPl > 0.005 ? "badge-purple" : etf.unrealizedPl < -0.005 ? "badge-danger" : "badge-neutral";
-              return `
+          el.innerHTML =
+            configHtml +
+            metaLineHtml +
+            etfs
+              .map((etf) => {
+                const plClass = clsEtf(etf.unrealizedPl);
+                const badgeClass = etf.unrealizedPl > 0.005 ? "badge-purple" : etf.unrealizedPl < -0.005 ? "badge-danger" : "badge-neutral";
+                return `
               <div class="etf-item">
                 <div class="etf-item-top">
                   <div>
@@ -650,6 +768,7 @@
                   <label style="font-size:0.78rem;font-weight:600;color:var(--text-muted)">${escapeHtml(t("etfPriceLabel"))}</label>
                   <input type="number" step="0.01" min="0" class="price-input js-price-input" data-isin="${escapeHtml(etf.isin)}" value="${etf.currentPrice.toFixed(2)}" />
                   <button type="button" class="btn btn-ghost btn-sm js-reset-price" data-isin="${escapeHtml(etf.isin)}">${escapeHtml(t("etfResetPrice"))}</button>
+                  ${buildQuoteSourceTag(etf)}
                 </div>
                 <div class="etf-stats-row">
                   <span>${escapeHtml(t("etfPmcLabel"))} <strong>${i18n.formatCurrency(etf.pmc)}</strong></span>
@@ -657,8 +776,8 @@
                   <span class="${plClass}">${i18n.formatCurrency(etf.unrealizedPl, true)}</span>
                 </div>
               </div>`;
-            })
-            .join("");
+              })
+              .join("");
         }
       } else if (id === "isinBar") {
         TRApp.charts.renderIsinBarChart(el, a.isinSummary, i18n);
@@ -842,6 +961,12 @@
     const t = i18n.t;
     const list = a.openPositions;
 
+    const cfgHost = $("portfolioQuoteConfig");
+    if (cfgHost) {
+      const html = buildQuoteConfigPanelHtml();
+      cfgHost.innerHTML = html ? `<div style="padding:12px 18px 0">${html}</div>` : "";
+    }
+
     if (list.length === 0) {
       $("tableOpenPositions").innerHTML = `<tbody><tr><td style="text-align:center;padding:30px;color:var(--text-muted)">${escapeHtml(t("noOpenPositions"))}</td></tr></tbody>`;
       return;
@@ -879,7 +1004,10 @@
               <td class="num">${i18n.formatCurrency(p.pmc)}</td>
               <td class="num">${i18n.formatCurrency(p.invested)}</td>
               <td class="num">
-                <input type="number" step="0.01" min="0" class="price-input js-price-input" data-isin="${escapeHtml(p.isin)}" value="${p.currentPrice.toFixed(2)}" />
+                <span class="price-cell-wrap">
+                  ${buildQuoteSourceTag(p)}
+                  <input type="number" step="0.01" min="0" class="price-input js-price-input" data-isin="${escapeHtml(p.isin)}" value="${p.currentPrice.toFixed(2)}" />
+                </span>
               </td>
               <td class="num"><strong>${i18n.formatCurrency(p.marketValue)}</strong></td>
               <td class="num ${cls}">${i18n.formatCurrency(p.unrealizedPl, true)} (${i18n.formatPct(p.unrealizedPct, 2, true)})</td>
@@ -1666,6 +1794,7 @@
       closeImportModal();
       renderAll();
       showToast(TRApp.i18n.t("toastImported", { n: importedCount }));
+      refreshLiveQuotes({ force: false, silent: true });
     });
 
     // Global drag & drop CSV anywhere on page
@@ -1750,6 +1879,47 @@
         delete state.customPrices[isin];
         savePrices();
         renderAll();
+        return;
+      }
+
+      const refreshBtn = e.target.closest(".js-refresh-quotes");
+      if (refreshBtn) {
+        refreshLiveQuotes({ force: true, silent: false });
+        return;
+      }
+
+      const toggleSettingsBtn = e.target.closest(".js-toggle-quote-settings");
+      if (toggleSettingsBtn && TRApp.quoteTracker) {
+        TRApp.quoteTracker.setSettingsOpen(!TRApp.quoteTracker.isSettingsOpen());
+        renderAll();
+        return;
+      }
+
+      const saveWorkerBtn = e.target.closest(".js-save-quote-worker");
+      if (saveWorkerBtn && TRApp.quoteTracker) {
+        const panel = saveWorkerBtn.closest(".quote-config-panel");
+        const input = panel ? panel.querySelector(".js-quote-worker-url") : null;
+        const rawUrl = input ? input.value.trim() : "";
+        if (!rawUrl) {
+          TRApp.quoteTracker.setWorkerUrl("");
+          TRApp.quoteTracker.setSettingsOpen(false);
+          renderAll();
+          return;
+        }
+        saveWorkerBtn.disabled = true;
+        TRApp.quoteTracker.testWorkerHealth(rawUrl).then((check) => {
+          saveWorkerBtn.disabled = false;
+          if (check && check.ok) {
+            TRApp.quoteTracker.setWorkerUrl(rawUrl);
+            TRApp.quoteTracker.setSettingsOpen(false);
+            showToast(TRApp.i18n.t("quoteWorkerSaved"));
+            renderAll();
+            refreshLiveQuotes({ force: true, silent: false });
+          } else {
+            showToast(TRApp.i18n.t("quoteWorkerTestFailed", { err: (check && check.error) || "error" }));
+          }
+        });
+        return;
       }
     });
 
@@ -1790,6 +1960,9 @@
       TRApp.feedback.init({ showToast });
     }
     renderAll();
+    if (TRApp.quoteTracker && TRApp.quoteTracker.isConfigured() && state.movements.length > 0) {
+      refreshLiveQuotes({ force: false, silent: true });
+    }
     if (!localStorage.getItem(STORAGE_KEYS.onboardingDone)) {
       openOnboarding(0);
     }

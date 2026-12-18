@@ -41,7 +41,9 @@
     const endDate = options.endDate || "2099-12-31";
     const method = options.method || "PMC"; // "PMC" | "FIFO"
     const customPrices = options.customPrices || {};
+    const livePrices = options.livePrices || {};
     const etfPriceHistory = options.etfPriceHistory || {};
+    const etfPriceHistoryByIsin = options.etfPriceHistoryByIsin || {};
 
     // Always process inventory chronologically up to endDate so cost basis is accurate
     const movementsUpToEnd = allMovements
@@ -159,10 +161,14 @@
       .filter((p) => p.shares > 1e-5 && p.costPool > 0.01)
       .map((p) => {
         const pmc = p.shares > 0 ? p.costPool / p.shares : 0;
-        const currentPrice =
-          customPrices[p.isin] !== undefined && customPrices[p.isin] > 0
-            ? Number(customPrices[p.isin])
-            : p.lastPrice || pmc;
+        const hasCustom = customPrices[p.isin] !== undefined && Number(customPrices[p.isin]) > 0;
+        const hasLive = livePrices[p.isin] !== undefined && Number(livePrices[p.isin]) > 0;
+        const currentPrice = hasCustom
+          ? Number(customPrices[p.isin])
+          : hasLive
+          ? Number(livePrices[p.isin])
+          : p.lastPrice || pmc;
+        const priceSource = hasCustom ? "manual" : hasLive ? "live" : "csv";
         const marketValue = round2(p.shares * currentPrice);
         const invested = round2(p.costPool);
         const unrealizedPl = round2(marketValue - invested);
@@ -179,7 +185,9 @@
           marketValue,
           unrealizedPl,
           unrealizedPct,
-          hasCustomPrice: customPrices[p.isin] !== undefined && customPrices[p.isin] > 0,
+          hasCustomPrice: hasCustom,
+          hasLivePrice: hasLive,
+          priceSource,
         };
       })
       .sort((a, b) => b.invested - a.invested);
@@ -377,34 +385,101 @@
       const step = days.length > 180 ? Math.ceil(days.length / 180) : 1;
       const sampledDays = days.filter((_, i) => i % step === 0 || i === days.length - 1);
 
+      // Pre-sort historical date keys per ISIN (and flat map) for fast carry-forward on weekends/holidays
+      const sortedFlatDates = Object.keys(etfPriceHistory).sort();
+      const sortedIsinDates = {};
+      Object.keys(etfPriceHistoryByIsin).forEach((k) => {
+        if (etfPriceHistoryByIsin[k] && typeof etfPriceHistoryByIsin[k] === "object") {
+          sortedIsinDates[k] = Object.keys(etfPriceHistoryByIsin[k]).sort();
+        }
+      });
+
+      function lookupCarryForward(histObj, sortedKeys, targetDate) {
+        if (!histObj || !sortedKeys || sortedKeys.length === 0) return undefined;
+        if (histObj[targetDate] !== undefined) return Number(histObj[targetDate]);
+        // Binary search for latest date <= targetDate
+        let lo = 0;
+        let hi = sortedKeys.length - 1;
+        let idx = -1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (sortedKeys[mid] <= targetDate) {
+            idx = mid;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        return idx >= 0 ? Number(histObj[sortedKeys[idx]]) : undefined;
+      }
+
+      const openPosByIsin = {};
+      etfPositions.forEach((pos) => {
+        openPosByIsin[pos.isin || pos.title] = pos;
+      });
+      const lastSampledDay = sampledDays[sampledDays.length - 1];
+
       sampledDays.forEach((d) => {
         const closedSoFar = closedInPeriod.filter((t) => t.date <= d);
         const netSoFar = closedSoFar.reduce((s, t) => s + t.netGain, 0);
         const costSoFar = closedSoFar.reduce((s, t) => s + t.costBasis, 0);
         const stockReturnPct = costSoFar > 0 ? netSoFar / costSoFar : 0;
 
-        // ETF virtual return on date d
+        // Portfolio-wide ETF virtual return on date d (supports multiple ETFs & daily carry-forward)
         const etfMovesSoFar = movementsUpToEnd.filter(
           (m) => m.category === "TRADING" && m.assetClass === "FUND" && m.date <= d
         );
-        const etfShares = etfMovesSoFar.reduce((s, m) => s + m.shares, 0);
-        const etfCost = Math.max(0, -etfMovesSoFar.reduce((s, m) => s + m.amount, 0));
-        let etfRet = 0;
-        if (etfShares > 1e-6 && etfCost > 0) {
-          const primaryEtfIsin = etfMovesSoFar[0]?.isin || "";
-          const livePrice =
-            etfPriceHistory[d] !== undefined
-              ? etfPriceHistory[d]
-              : customPrices[primaryEtfIsin] !== undefined
-              ? Number(customPrices[primaryEtfIsin])
-              : etfPositions[0]?.currentPrice || etfCost / etfShares;
-          // If user modified custom price away from default, scale the latest day to custom price
-          const effectivePrice =
-            d === sampledDays[sampledDays.length - 1] && customPrices[primaryEtfIsin] !== undefined
-              ? Number(customPrices[primaryEtfIsin])
-              : livePrice;
-          etfRet = (etfShares * effectivePrice - etfCost) / etfCost;
-        }
+        const etfBuckets = {};
+        etfMovesSoFar.forEach((m) => {
+          const k = m.isin || m.title;
+          if (!etfBuckets[k]) {
+            etfBuckets[k] = { isin: m.isin || "", shares: 0, cost: 0, lastTradePrice: m.price || 0 };
+          }
+          const b = etfBuckets[k];
+          if (m.price > 0) b.lastTradePrice = m.price;
+          const absShares = Math.abs(m.shares);
+          const absAmount = Math.abs(m.amount);
+          if (m.type === "BUY") {
+            b.shares += absShares;
+            b.cost += absAmount;
+          } else if (m.type === "SELL" && b.shares > 1e-9) {
+            const ratio = Math.min(1, absShares / b.shares);
+            b.cost = Math.max(0, b.cost - b.cost * ratio);
+            b.shares = Math.max(0, b.shares - absShares);
+          }
+        });
+
+        let totalEtfCost = 0;
+        let totalEtfValue = 0;
+        Object.keys(etfBuckets).forEach((k) => {
+          const b = etfBuckets[k];
+          if (b.shares <= 1e-6 || b.cost <= 0) return;
+          const isin = b.isin;
+          const hasCustom = customPrices[isin] !== undefined && Number(customPrices[isin]) > 0;
+          const hasLive = livePrices[isin] !== undefined && Number(livePrices[isin]) > 0;
+          const histIsinPrice = lookupCarryForward(etfPriceHistoryByIsin[isin], sortedIsinDates[isin], d);
+          const histFlatPrice = lookupCarryForward(etfPriceHistory, sortedFlatDates, d);
+
+          let effectivePrice;
+          if (d === lastSampledDay && hasCustom) {
+            effectivePrice = Number(customPrices[isin]);
+          } else if (histIsinPrice !== undefined && histIsinPrice > 0) {
+            effectivePrice = histIsinPrice;
+          } else if (histFlatPrice !== undefined && histFlatPrice > 0) {
+            effectivePrice = histFlatPrice;
+          } else if (hasCustom) {
+            effectivePrice = Number(customPrices[isin]);
+          } else if (hasLive) {
+            effectivePrice = Number(livePrices[isin]);
+          } else {
+            effectivePrice = openPosByIsin[k]?.currentPrice || b.lastTradePrice || b.cost / b.shares;
+          }
+
+          totalEtfCost += b.cost;
+          totalEtfValue += b.shares * effectivePrice;
+        });
+
+        const etfRet = totalEtfCost > 0 ? (totalEtfValue - totalEtfCost) / totalEtfCost : 0;
 
         returnTimeline.push({
           date: d,
