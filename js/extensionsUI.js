@@ -1,0 +1,775 @@
+/* Trade Republic Analytics — UI Controller for Cassetto Fiscale & Suggerimenti */
+(function (global) {
+  const TRApp = (global.TRApp = global.TRApp || {});
+
+  const uiState = {
+    coachSortBy: "impact", // "impact" | "saving" | "category"
+    smallTicketThreshold: 500,
+    reentryWindowDays: 5,
+    lastTaxData: null,
+    lastCoachData: null,
+    reRenderCallback: null,
+    toastCallback: null,
+  };
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function escapeHtml(str) {
+    return String(str === null || str === undefined ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function downloadFile(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function scopeKeyFor(state) {
+    return `${state.startDate}_${state.endDate}`;
+  }
+
+  function statusBadgeHtml(status, t) {
+    if (status === "ok") return `<span class="badge badge-success">✓ ${escapeHtml(t("taxStatusOk"))}</span>`;
+    if (status === "minor") return `<span class="badge badge-amber">⚠ ${escapeHtml(t("taxStatusMinor"))}</span>`;
+    if (status === "mismatch") return `<span class="badge badge-danger">✕ ${escapeHtml(t("taxStatusMismatch"))}</span>`;
+    return `<span class="badge badge-neutral">${escapeHtml(t("taxStatusPending"))}</span>`;
+  }
+
+  function renderTaxTab(analytics, appState) {
+    const root = $("tab-tax");
+    if (!root) return;
+
+    const i18n = TRApp.i18n;
+    const t = i18n.t;
+    const lang = i18n.getLang();
+    const priorLosses = TRApp.taxBackpack.loadPriorLosses();
+    const recMap = TRApp.taxBackpack.loadReconciliationMap();
+    const sKey = scopeKeyFor(appState);
+    const recEntry = recMap[sKey] || {};
+
+    const taxData = TRApp.taxBackpack.computeTaxSummary(appState.movements, {
+      startDate: appState.startDate,
+      endDate: appState.endDate,
+      priorLosses,
+      reconciliationEntry: recEntry,
+    });
+    uiState.lastTaxData = taxData;
+
+    const pmc = taxData.pmc;
+    const fifo = taxData.fifo;
+    const z = taxData.zainetto;
+    const rec = taxData.reconciliation;
+
+    const disclaimerText = lang === "en" ? taxData.disclaimerEn : taxData.disclaimerIt;
+
+    // 1. Disclaimer Banner
+    $("taxDisclaimerText").textContent = disclaimerText;
+
+    // 2. KPI Cards
+    $("taxKpis").innerHTML = [
+      {
+        label: t("taxKpiPlus"),
+        value: i18n.formatCurrency(pmc.plusvalenze),
+        sub: t("taxKpiPlusSub"),
+        accent: "var(--emerald)",
+      },
+      {
+        label: t("taxKpiMinus"),
+        value: i18n.formatCurrency(pmc.minusvalenze),
+        sub: t("taxKpiMinusSub"),
+        accent: pmc.minusvalenze > 0 ? "var(--crimson)" : "var(--text-muted)",
+      },
+      {
+        label: t("taxKpiWithheld"),
+        value: i18n.formatCurrency(pmc.tradingTaxWithheld),
+        sub: t("taxKpiWithheldSub"),
+        accent: "var(--amber)",
+      },
+      {
+        label: t("taxKpiNetTrading"),
+        value: i18n.formatCurrency(pmc.netGainTrading),
+        sub: t("taxKpiNetTradingSub", {
+          gross: i18n.formatCurrency(pmc.grossGain),
+          comm: i18n.formatCurrency(-pmc.commissions),
+        }),
+        accent: pmc.netGainTrading > 0.005 ? "var(--emerald)" : pmc.netGainTrading < -0.005 ? "var(--crimson)" : "var(--text-muted)",
+      },
+    ]
+      .map(
+        (c) => `
+      <div class="kpi-card" style="--accent:${c.accent}">
+        <div class="kpi-label">${escapeHtml(c.label)}</div>
+        <div class="kpi-value">${escapeHtml(c.value)}</div>
+        <div class="kpi-sub">${escapeHtml(c.sub)}</div>
+      </div>`
+      )
+      .join("");
+
+    // 3. PMC vs FIFO + Zainetto Fiscale Summary
+    $("tableTaxPmcFifo").innerHTML = `
+      <thead>
+        <tr>
+          <th>${escapeHtml(t("itemCol"))}</th>
+          <th class="num">PMC (${lang === "en" ? "Ref." : "Rif."})</th>
+          <th class="num">FIFO</th>
+          <th class="num">Δ (PMC − FIFO)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>${lang === "en" ? "Realized Gains (after fees)" : "Plusvalenze realizzate (dopo comm.)"}</td>
+          <td class="num text-pos">${i18n.formatCurrency(pmc.plusvalenze)}</td>
+          <td class="num">${i18n.formatCurrency(fifo.plusvalenze)}</td>
+          <td class="num">${i18n.formatCurrency(taxData.pmcVsFifoDiff.plusvalenze, true)}</td>
+        </tr>
+        <tr>
+          <td>${lang === "en" ? "Realized Losses" : "Minusvalenze realizzate"}</td>
+          <td class="num ${pmc.minusvalenze > 0 ? "text-neg" : ""}">${i18n.formatCurrency(pmc.minusvalenze)}</td>
+          <td class="num">${i18n.formatCurrency(fifo.minusvalenze)}</td>
+          <td class="num">${i18n.formatCurrency(taxData.pmcVsFifoDiff.minusvalenze, true)}</td>
+        </tr>
+        <tr>
+          <td>${lang === "en" ? "Theoretical 26% Tax on Net Taxable" : "Imposta teorica 26% su imponibile"}</td>
+          <td class="num">${i18n.formatCurrency(pmc.theoreticalTax26)}</td>
+          <td class="num">${i18n.formatCurrency(fifo.theoreticalTax26)}</td>
+          <td class="num">${i18n.formatCurrency(pmc.theoreticalTax26 - fifo.theoreticalTax26, true)}</td>
+        </tr>
+        <tr class="row-highlight">
+          <td>${lang === "en" ? "Actual Trading Tax Withheld (CSV)" : "Imposte Trading trattenute (CSV)"}</td>
+          <td class="num text-cost">${i18n.formatCurrency(pmc.tradingTaxWithheld)}</td>
+          <td class="num text-cost">${i18n.formatCurrency(fifo.tradingTaxWithheld)}</td>
+          <td class="num text-zero">0,00 €</td>
+        </tr>
+      </tbody>`;
+
+    $("taxZainettoSummary").innerHTML = `
+      <div class="zainetto-grid">
+        <div class="zainetto-stat">
+          <span>${lang === "en" ? "Active Prior/External Losses" : "Minusvalenze pregresse attive"}</span>
+          <strong>${i18n.formatCurrency(z.activePriorLossesTotal)}</strong>
+        </div>
+        <div class="zainetto-stat">
+          <span>${lang === "en" ? "Period Realized Losses" : "Minusvalenze del periodo"}</span>
+          <strong>${i18n.formatCurrency(z.periodMinusvalenze)}</strong>
+        </div>
+        <div class="zainetto-stat">
+          <span>${lang === "en" ? "Offsettable vs Stock Gains" : "Compensabili su plusvalenze Azioni"}</span>
+          <strong class="text-pos">${i18n.formatCurrency(z.offsettableAmount)}</strong>
+        </div>
+        <div class="zainetto-stat zainetto-stat-highlight">
+          <span>${lang === "en" ? "Estimated Residual Carryforward" : "Zainetto residuo stimato"}</span>
+          <strong>${i18n.formatCurrency(z.remainingBackpack)}</strong>
+        </div>
+      </div>
+      ${
+        z.expiredPriorLossesTotal > 0
+          ? `<div class="tax-note-muted">${
+              lang === "en"
+                ? `Excluded expired entries: ${i18n.formatCurrency(z.expiredPriorLossesTotal)}.`
+                : `Escluse voci scadute: ${i18n.formatCurrency(z.expiredPriorLossesTotal)}.`
+            }</div>`
+          : ""
+      }
+      <div class="tax-note-muted">${
+        lang === "en"
+          ? "Note: Under Italian tax rules, ETF capital gains (redditi di capitale) do not offset capital losses (redditi diversi)."
+          : "Nota: nel regime italiano le plusvalenze da ETF armonizzati (redditi di capitale) non compensano le minusvalenze (redditi diversi)."
+      }</div>`;
+
+    // 4. Prior / External Manual Losses list
+    const plContainer = $("priorLossesList");
+    if (taxData.priorLosses.length === 0) {
+      plContainer.innerHTML = `<div class="empty-inline">${escapeHtml(t("taxPriorEmpty"))}</div>`;
+    } else {
+      plContainer.innerHTML = `
+        <table class="data-table compact">
+          <thead>
+            <tr>
+              <th class="num">${escapeHtml(t("taxPriorAmount"))}</th>
+              <th>${escapeHtml(t("taxPriorExpiry"))}</th>
+              <th>${lang === "en" ? "Status" : "Stato"}</th>
+              <th>${escapeHtml(t("taxPriorNote"))}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${taxData.priorLosses
+              .map((pl) => {
+                const stBadge =
+                  pl.status === "expired"
+                    ? `<span class="badge badge-danger">${lang === "en" ? "Expired" : "Scaduta"}</span>`
+                    : pl.status === "expiring"
+                    ? `<span class="badge badge-amber">${lang === "en" ? "Expiring" : "In scadenza"}</span>`
+                    : `<span class="badge badge-success">${lang === "en" ? "Active" : "Attiva"}</span>`;
+                return `<tr>
+                  <td class="num"><strong>${i18n.formatCurrency(pl.amount)}</strong></td>
+                  <td class="mono">${escapeHtml(pl.expiryDate || "—")}</td>
+                  <td>${stBadge}</td>
+                  <td>${escapeHtml(pl.note || "—")}</td>
+                  <td class="num"><button type="button" class="btn btn-ghost btn-sm js-del-prior-loss" data-id="${escapeHtml(pl.id)}" title="Rimuovi">✕</button></td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>`;
+    }
+
+    // 5. Reconciliation Form & Discrepancy Table
+    $("taxReconcileOverallBadge").innerHTML = statusBadgeHtml(rec.overallStatus, t);
+    const valOrEmpty = (v) => (v === null || v === undefined ? "" : String(v));
+    $("recOfficialGains").value = valOrEmpty(recEntry.officialGains);
+    $("recOfficialLosses").value = valOrEmpty(recEntry.officialLosses);
+    $("recOfficialTaxes").value = valOrEmpty(recEntry.officialTaxes);
+    $("recOfficialNetTrading").value = valOrEmpty(recEntry.officialNetTrading);
+    $("recNote").value = recEntry.note || "";
+
+    const recRows = [
+      { label: lang === "en" ? "Realized Gains (€)" : "Plusvalenze Trading (€)", m: rec.gains },
+      { label: lang === "en" ? "Realized Losses (€)" : "Minusvalenze Trading (€)", m: rec.losses },
+      { label: lang === "en" ? "Trading Taxes Withheld (€)" : "Imposte Trading trattenute (€)", m: rec.taxes },
+      { label: lang === "en" ? "Net Trading Profit (€)" : "Guadagno Netto Trading (€)", m: rec.netTrading },
+    ];
+
+    $("tableTaxReconcile").innerHTML = `
+      <thead>
+        <tr>
+          <th>${escapeHtml(t("itemCol"))}</th>
+          <th class="num">${lang === "en" ? "App Estimate (PMC)" : "Stima App (PMC)"}</th>
+          <th class="num">${lang === "en" ? "Official PDF" : "PDF Ufficiale"}</th>
+          <th class="num">${lang === "en" ? "Discrepancy" : "Scostamento"}</th>
+          <th>${lang === "en" ? "Status" : "Esito"}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${recRows
+          .map((r) => {
+            const diffStr = r.m.diff === null ? "—" : i18n.formatCurrency(r.m.diff, true);
+            const diffCls = r.m.diff === null ? "text-muted" : Math.abs(r.m.diff) <= 0.5 ? "text-pos" : "text-neg";
+            return `<tr>
+              <td>${escapeHtml(r.label)}</td>
+              <td class="num">${i18n.formatCurrency(r.m.estimated)}</td>
+              <td class="num">${r.m.official === null ? "—" : i18n.formatCurrency(r.m.official)}</td>
+              <td class="num ${diffCls}">${diffStr}</td>
+              <td>${statusBadgeHtml(r.m.status, t)}</td>
+            </tr>`;
+          })
+          .join("")}
+      </tbody>`;
+
+    // 6. Yearly Breakdown (Trading only — aligned with Riepilogo_Periodo)
+    $("tableTaxYearly").innerHTML = `
+      <thead>
+        <tr>
+          <th>${lang === "en" ? "Year" : "Anno"}</th>
+          <th class="num">${escapeHtml(t("colOpsClosed"))}</th>
+          <th class="num">${escapeHtml(t("colGross"))}</th>
+          <th class="num">${escapeHtml(t("colFees"))}</th>
+          <th class="num">${lang === "en" ? "Gains (€)" : "Plusvalenze (€)"}</th>
+          <th class="num">${lang === "en" ? "Losses (€)" : "Minusvalenze (€)"}</th>
+          <th class="num">${lang === "en" ? "Trading Tax (€)" : "Imposte Trading (€)"}</th>
+          <th class="num">${escapeHtml(t("colNetGain"))}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${taxData.yearlyBreakdown
+          .map(
+            (y) => `<tr>
+              <td><strong>${escapeHtml(y.year)}</strong></td>
+              <td class="num">${y.closedCount}</td>
+              <td class="num ${y.grossGain > 0.005 ? "text-gross" : y.grossGain < -0.005 ? "text-loss" : "text-zero"}">${i18n.formatCurrency(y.grossGain)}</td>
+              <td class="num ${y.commissions > 0.005 ? "text-cost" : "text-zero"}">${i18n.formatCurrency(-y.commissions)}</td>
+              <td class="num ${y.plusvalenze > 0.005 ? "text-net" : "text-zero"}">${i18n.formatCurrency(y.plusvalenze)}</td>
+              <td class="num ${y.minusvalenze > 0.005 ? "text-loss" : "text-zero"}">${i18n.formatCurrency(y.minusvalenze)}</td>
+              <td class="num ${Math.abs(y.tradingTaxWithheld) > 0.005 ? "text-cost" : "text-zero"}">${i18n.formatCurrency(y.tradingTaxWithheld)}</td>
+              <td class="num ${y.netGainTrading > 0.005 ? "text-net" : y.netGainTrading < -0.005 ? "text-loss" : "text-zero"}"><strong>${i18n.formatCurrency(y.netGainTrading)}</strong></td>
+            </tr>`
+          )
+          .join("")}
+      </tbody>`;
+
+    // 7. Linked transaction_id Audit Table
+    if (taxData.auditTrades.length === 0) {
+      $("tableTaxAudit").innerHTML = `<tbody><tr><td style="text-align:center;padding:24px;color:var(--text-muted)">${escapeHtml(t("noClosedTrades"))}</td></tr></tbody>`;
+    } else {
+      $("tableTaxAudit").innerHTML = `
+        <thead>
+          <tr>
+            <th>transaction_id</th>
+            <th>${lang === "en" ? "Linked Buy IDs" : "Buy collegati"}</th>
+            <th>${escapeHtml(t("colDate"))}</th>
+            <th>${escapeHtml(t("colAsset"))}</th>
+            <th>ISIN</th>
+            <th class="num">${lang === "en" ? "Taxable (€)" : "Imponibile (€)"}</th>
+            <th class="num">${lang === "en" ? "CSV Tax (€)" : "Tassa CSV (€)"}</th>
+            <th class="num">${escapeHtml(t("colNetGain"))}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${taxData.auditTrades
+            .map(
+              (tr) => `<tr>
+                <td class="mono">${escapeHtml(tr.transaction_id)}</td>
+                <td class="mono text-muted">${escapeHtml(tr.linked_buy_transaction_ids.join(", "))}</td>
+                <td class="mono">${escapeHtml(tr.date)}</td>
+                <td><strong>${escapeHtml(tr.title)}</strong></td>
+                <td class="mono">${escapeHtml(tr.isin)}</td>
+                <td class="num ${tr.taxableResult > 0.005 ? "text-net" : tr.taxableResult < -0.005 ? "text-loss" : "text-zero"}">${i18n.formatCurrency(tr.taxableResult)}</td>
+                <td class="num ${Math.abs(tr.taxWithheld) > 0.005 ? "text-cost" : "text-zero"}">${i18n.formatCurrency(tr.taxWithheld)}</td>
+                <td class="num ${tr.netGain > 0.005 ? "text-net" : tr.netGain < -0.005 ? "text-loss" : "text-zero"}">${i18n.formatCurrency(tr.netGain)}</td>
+              </tr>`
+            )
+            .join("")}
+        </tbody>`;
+    }
+  }
+
+  function renderCoachTab(analytics, appState) {
+    const root = $("tab-coach");
+    if (!root) return;
+
+    const i18n = TRApp.i18n;
+    const t = i18n.t;
+    const lang = i18n.getLang();
+
+    const coach = TRApp.tradeCoach.computeCoachInsights(analytics, appState.movements, {
+      smallTicketThreshold: uiState.smallTicketThreshold,
+      reentryWindowDays: uiState.reentryWindowDays,
+    });
+    uiState.lastCoachData = coach;
+
+    const c = coach.costs;
+    const m = coach.metrics;
+
+    // 1. KPI Summary Row
+    $("coachKpis").innerHTML = [
+      {
+        label: t("coachKpiFeeVol"),
+        value: i18n.formatPct(c.feeIncidenceOnVolumePct, 2),
+        sub: t("coachKpiFeeVolSub", {
+          fees: i18n.formatCurrency(c.totalPaidFeesAbs),
+          vol: i18n.formatCurrency(c.totalTradingVolume),
+          grossPct: i18n.formatPct(c.feeShareOfGrossPct, 1),
+        }),
+        accent: c.feeShareOfGrossPct > 0.1 ? "var(--crimson)" : "var(--amber)",
+      },
+      {
+        label: t("coachKpiTaxGross"),
+        value: i18n.formatPct(c.taxIncidenceOnGrossPct, 2),
+        sub: t("coachKpiTaxGrossSub"),
+        accent: "var(--amber)",
+      },
+      {
+        label: t("coachKpiExpectancy"),
+        value: i18n.formatCurrency(m.expectancyNetEur, true),
+        sub: t("coachKpiExpectancySub", {
+          wr: i18n.formatPct(m.winRatePct, 1),
+          pct: i18n.formatPct(m.expectancyPct, 2, true),
+        }),
+        accent: m.expectancyNetEur >= 0 ? "var(--emerald)" : "var(--crimson)",
+      },
+      {
+        label: t("coachKpiHoldingDd"),
+        value: `${i18n.formatNumber(m.avgHoldingDays, 1)} ${lang === "en" ? "d" : "g"}`,
+        sub: t("coachKpiHoldingDdSub", {
+          dd: i18n.formatCurrency(m.maxDrawdownEur),
+          openPl: i18n.formatCurrency(m.openUnrealizedPl, true),
+        }),
+        accent: "var(--blue)",
+      },
+    ]
+      .map(
+        (card) => `
+      <div class="kpi-card" style="--accent:${card.accent}">
+        <div class="kpi-label">${escapeHtml(card.label)}</div>
+        <div class="kpi-value">${escapeHtml(card.value)}</div>
+        <div class="kpi-sub">${escapeHtml(card.sub)}</div>
+      </div>`
+      )
+      .join("");
+
+    // 2. Actionable Recommendations (sortable by Impact, Saving, Category)
+    const sortedRecs = coach.recommendations.slice().sort((a, b) => {
+      if (uiState.coachSortBy === "saving") return b.estimatedSavingEur - a.estimatedSavingEur || b.impactScore - a.impactScore;
+      if (uiState.coachSortBy === "category") return a.category.localeCompare(b.category) || b.impactScore - a.impactScore;
+      return b.impactScore - a.impactScore;
+    });
+
+    const catLabels = {
+      costs: lang === "en" ? "Costs" : "Costi",
+      efficiency: lang === "en" ? "Efficiency" : "Efficienza",
+      discipline: lang === "en" ? "Discipline" : "Disciplina",
+      risk: lang === "en" ? "Risk" : "Rischio",
+      tax: lang === "en" ? "Tax" : "Fiscalità",
+    };
+
+    const impactLabels = {
+      high: lang === "en" ? "High Impact" : "Impatto Alto",
+      medium: lang === "en" ? "Medium Impact" : "Impatto Medio",
+      low: lang === "en" ? "Low Impact" : "Impatto Basso",
+    };
+
+    $("coachRecsList").innerHTML = sortedRecs
+      .map((rec, idx) => {
+        const impactCls = rec.impactLevel === "high" ? "badge-danger" : rec.impactLevel === "medium" ? "badge-amber" : "badge-neutral";
+        const title = lang === "en" ? rec.titleEn : rec.titleIt;
+        const body = lang === "en" ? rec.bodyEn : rec.bodyIt;
+        const action = lang === "en" ? rec.actionEn : rec.actionIt;
+        return `
+        <div class="coach-rec-card">
+          <div class="coach-rec-head">
+            <div class="coach-rec-badges">
+              <span class="coach-rank">#${idx + 1}</span>
+              <span class="badge ${impactCls}">${escapeHtml(impactLabels[rec.impactLevel])} (${rec.impactScore}/100)</span>
+              <span class="badge badge-demo">${escapeHtml(catLabels[rec.category] || rec.category)}</span>
+              <span class="badge badge-neutral">${escapeHtml(rec.metricBadge)}</span>
+            </div>
+            ${
+              rec.estimatedSavingEur > 0
+                ? `<span class="badge badge-success">${lang === "en" ? "Est. saving" : "Risparmio stimato"}: ~${i18n.formatCurrency(rec.estimatedSavingEur)}</span>`
+                : ""
+            }
+          </div>
+          <h3 class="coach-rec-title">${escapeHtml(title)}</h3>
+          <p class="coach-rec-body">${escapeHtml(body)}</p>
+          <div class="coach-rec-action"><strong>${lang === "en" ? "Suggested action:" : "Azione pratica:"}</strong> ${escapeHtml(action)}</div>
+        </div>`;
+      })
+      .join("");
+
+    // 3. Small Tickets Table + Break-even Strip
+    $("coachBreakevenStrip").innerHTML = c.feeBreakevenCurve
+      .map(
+        (b) => `<div class="breakeven-chip">
+          <span>Ticket ${i18n.formatCurrency(b.ticketEur).replace(/,00\s*€/, " €")}</span>
+          <strong>A/R ${i18n.formatPct(b.roundTripPct, 2)}</strong>
+        </div>`
+      )
+      .join("");
+
+    const st = coach.diagnostics.smallTickets;
+    if (st.length === 0) {
+      $("tableCoachSmallTickets").innerHTML = `<tbody><tr><td style="text-align:center;padding:20px;color:var(--text-muted)">${escapeHtml(t("coachNoSmallTickets"))}</td></tr></tbody>`;
+    } else {
+      $("tableCoachSmallTickets").innerHTML = `
+        <thead>
+          <tr>
+            <th>${escapeHtml(t("colDate"))}</th>
+            <th>${escapeHtml(t("colType"))}</th>
+            <th>${escapeHtml(t("colAsset"))}</th>
+            <th class="num">${lang === "en" ? "Order (€)" : "Controvalore (€)"}</th>
+            <th class="num">${escapeHtml(t("colFees"))}</th>
+            <th class="num">${lang === "en" ? "Round-Trip Drag" : "Drag A/R (%)"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${st
+            .slice(0, 12)
+            .map(
+              (r) => `<tr>
+                <td class="mono">${escapeHtml(r.date)}</td>
+                <td><span class="badge ${r.type === "BUY" ? "badge-demo" : "badge-success"}">${escapeHtml(r.type)}</span></td>
+                <td><strong>${escapeHtml(r.title)}</strong></td>
+                <td class="num">${i18n.formatCurrency(r.notional)}</td>
+                <td class="num text-cost">${i18n.formatCurrency(r.fee)}</td>
+                <td class="num ${r.roundTripPct >= 0.004 ? "text-cost" : ""}">${i18n.formatPct(r.roundTripPct, 2)}</td>
+              </tr>`
+            )
+            .join("")}
+        </tbody>`;
+    }
+
+    // 4. ISIN Fee / Profit Ratio Table
+    const isinFee = coach.diagnostics.isinFeeAnalysis;
+    if (isinFee.length === 0) {
+      $("tableCoachIsinFees").innerHTML = `<tbody><tr><td style="text-align:center;padding:20px;color:var(--text-muted)">${escapeHtml(t("noClosedTrades"))}</td></tr></tbody>`;
+    } else {
+      $("tableCoachIsinFees").innerHTML = `
+        <thead>
+          <tr>
+            <th>${escapeHtml(t("colAsset"))}</th>
+            <th>ISIN</th>
+            <th class="num">${escapeHtml(t("colGross"))}</th>
+            <th class="num">${escapeHtml(t("colFees"))}</th>
+            <th class="num">${escapeHtml(t("colNetGain"))}</th>
+            <th class="num">Fee / ${lang === "en" ? "Gross" : "Lordo"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${isinFee
+            .map((r) => {
+              const ratioStr = r.feeToGrossRatio >= 9 ? ">100%" : i18n.formatPct(r.feeToGrossRatio, 1);
+              return `<tr>
+                <td><strong>${escapeHtml(r.title)}</strong></td>
+                <td class="mono">${escapeHtml(r.isin)}</td>
+                <td class="num ${r.grossGain > 0.005 ? "text-gross" : r.grossGain < -0.005 ? "text-loss" : "text-zero"}">${i18n.formatCurrency(r.grossGain)}</td>
+                <td class="num text-cost">${i18n.formatCurrency(r.commissions)}</td>
+                <td class="num ${r.netGain > 0.005 ? "text-net" : r.netGain < -0.005 ? "text-loss" : "text-zero"}">${i18n.formatCurrency(r.netGain)}</td>
+                <td class="num ${r.isHighDrag ? "cell-alert-loss" : ""}">${ratioStr}</td>
+              </tr>`;
+            })
+            .join("")}
+        </tbody>`;
+    }
+
+    // 5. Close Re-entries Table
+    const re = coach.diagnostics.closeReentries;
+    if (re.length === 0) {
+      $("tableCoachReentries").innerHTML = `<tbody><tr><td style="text-align:center;padding:20px;color:var(--text-muted)">${escapeHtml(t("coachNoReentries"))}</td></tr></tbody>`;
+    } else {
+      $("tableCoachReentries").innerHTML = `
+        <thead>
+          <tr>
+            <th>${escapeHtml(t("colAsset"))}</th>
+            <th>ISIN</th>
+            <th>${lang === "en" ? "Sell Date" : "Vendita"}</th>
+            <th>${lang === "en" ? "Re-buy Date" : "Riacquisto"}</th>
+            <th class="num">${lang === "en" ? "Gap" : "Giorni"}</th>
+            <th class="num">${lang === "en" ? "Sell → Buy Px" : "Prezzo V → A"}</th>
+            <th class="num">${lang === "en" ? "Extra Fees" : "Fee Extra"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${re
+            .map(
+              (r) => `<tr>
+                <td><strong>${escapeHtml(r.title)}</strong></td>
+                <td class="mono">${escapeHtml(r.isin)}</td>
+                <td class="mono">${escapeHtml(r.sellDate)}</td>
+                <td class="mono">${escapeHtml(r.buyDate)}</td>
+                <td class="num"><span class="badge ${r.daysBetween === 0 ? "badge-danger" : "badge-amber"}">${r.daysBetween}${lang === "en" ? "d" : "g"}</span></td>
+                <td class="num ${r.reenteredHigher ? "text-neg" : "text-pos"}">${i18n.formatNumber(r.sellPrice, 2)} → ${i18n.formatNumber(r.buyPrice, 2)} (${i18n.formatPct(r.priceDiffPct, 1, true)})</td>
+                <td class="num text-cost">${i18n.formatCurrency(r.extraFeesEur)}</td>
+              </tr>`
+            )
+            .join("")}
+        </tbody>`;
+    }
+  }
+
+  function printAuditReport() {
+    const data = uiState.lastTaxData;
+    if (!data) return;
+    const i18n = TRApp.i18n;
+    const w = window.open("", "_blank", "width=980,height=740");
+    if (!w) {
+      window.print();
+      return;
+    }
+    const rowsHtml = data.auditTrades
+      .map(
+        (tr) => `<tr>
+          <td><code>${escapeHtml(tr.transaction_id)}</code></td>
+          <td><code>${escapeHtml(tr.linked_buy_transaction_ids.join(", "))}</code></td>
+          <td>${escapeHtml(tr.date)}</td>
+          <td>${escapeHtml(tr.title)} (${escapeHtml(tr.isin)})</td>
+          <td style="text-align:right">${i18n.formatCurrency(tr.costBasis)}</td>
+          <td style="text-align:right">${i18n.formatCurrency(tr.proceeds)}</td>
+          <td style="text-align:right">${i18n.formatCurrency(tr.commissions)}</td>
+          <td style="text-align:right">${i18n.formatCurrency(tr.taxableResult)}</td>
+          <td style="text-align:right">${i18n.formatCurrency(tr.taxWithheld)}</td>
+          <td style="text-align:right">${i18n.formatCurrency(tr.netGain)}</td>
+        </tr>`
+      )
+      .join("");
+
+    w.document.write(`<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <title>Audit Cassetto Fiscale — ${escapeHtml(data.startDate)} / ${escapeHtml(data.endDate)}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; padding: 28px; font-size: 12px; }
+    .disclaimer { background: #fff7ed; border: 1px solid #fdba74; border-left: 4px solid #d97706; padding: 10px 14px; border-radius: 6px; margin-bottom: 18px; font-weight: 600; }
+    h1 { margin: 0 0 4px; font-size: 18px; }
+    .meta { color: #526075; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0 22px; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+    th { background: #1e3a5f; color: #fff; font-size: 11px; }
+    code { font-size: 10px; }
+    @media print { button { display: none; } }
+  </style>
+</head>
+<body>
+  <button onclick="window.print()" style="float:right;padding:6px 12px;cursor:pointer">Stampa / Salva PDF</button>
+  <h1>Audit Cassetto Fiscale — Trade Republic Analytics</h1>
+  <div class="meta">Periodo: ${escapeHtml(data.startDate)} → ${escapeHtml(data.endDate)} · Metodo riferimento: PMC · Generato: ${new Date().toLocaleString("it-IT")}</div>
+  <div class="disclaimer">${escapeHtml(data.disclaimerIt)}</div>
+  <h3>Riepilogo Fiscale Stimato — Solo Trading (PMC)</h3>
+  <table>
+    <tr><th>Plusvalenze</th><th>Minusvalenze</th><th>Imposte Trading CSV</th><th>Guadagno Netto Trading</th><th>Minus. Pregresse Attive</th><th>Zainetto Residuo</th></tr>
+    <tr>
+      <td>${i18n.formatCurrency(data.pmc.plusvalenze)}</td>
+      <td>${i18n.formatCurrency(data.pmc.minusvalenze)}</td>
+      <td>${i18n.formatCurrency(data.pmc.tradingTaxWithheld)}</td>
+      <td>${i18n.formatCurrency(data.pmc.netGainTrading)}</td>
+      <td>${i18n.formatCurrency(data.zainetto.activePriorLossesTotal)}</td>
+      <td><strong>${i18n.formatCurrency(data.zainetto.remainingBackpack)}</strong></td>
+    </tr>
+  </table>
+  <h3>Dettaglio Operazioni Chiuse con transaction_id</h3>
+  <table>
+    <thead>
+      <tr><th>transaction_id</th><th>Buy collegati</th><th>Data</th><th>Titolo (ISIN)</th><th>Costo</th><th>Ricavo</th><th>Comm.</th><th>Imponibile</th><th>Tassa CSV</th><th>Netto</th></tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+</body>
+</html>`);
+    w.document.close();
+  }
+
+  function bindExtensionEvents(getState) {
+    // Prior loss form submit
+    const plForm = $("formPriorLoss");
+    if (plForm) {
+      plForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const amount = parseFloat($("inputPriorAmount").value);
+        const expiryDate = $("inputPriorExpiry").value;
+        const note = $("inputPriorNote").value.trim();
+        if (!Number.isFinite(amount) || amount <= 0) return;
+
+        const list = TRApp.taxBackpack.loadPriorLosses();
+        list.push({
+          id: `pl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          amount,
+          expiryDate,
+          note,
+        });
+        TRApp.taxBackpack.savePriorLosses(list);
+        $("inputPriorAmount").value = "";
+        $("inputPriorNote").value = "";
+        if (uiState.reRenderCallback) uiState.reRenderCallback();
+        if (uiState.toastCallback) uiState.toastCallback(TRApp.i18n.t("toastTaxSaved"));
+      });
+    }
+
+    // Delete prior loss (delegated)
+    document.addEventListener("click", (e) => {
+      const delBtn = e.target.closest(".js-del-prior-loss");
+      if (delBtn) {
+        const id = delBtn.getAttribute("data-id");
+        const next = TRApp.taxBackpack.loadPriorLosses().filter((x) => x.id !== id);
+        TRApp.taxBackpack.savePriorLosses(next);
+        if (uiState.reRenderCallback) uiState.reRenderCallback();
+        if (uiState.toastCallback) uiState.toastCallback(TRApp.i18n.t("toastTaxSaved"));
+      }
+    });
+
+    // Reconciliation form save / clear
+    const recForm = $("formReconcile");
+    if (recForm) {
+      recForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const sKey = scopeKeyFor(getState());
+        TRApp.taxBackpack.saveReconciliationEntry(sKey, {
+          officialGains: $("recOfficialGains").value,
+          officialLosses: $("recOfficialLosses").value,
+          officialTaxes: $("recOfficialTaxes").value,
+          officialNetTrading: $("recOfficialNetTrading").value,
+          note: $("recNote").value,
+        });
+        if (uiState.reRenderCallback) uiState.reRenderCallback();
+        if (uiState.toastCallback) uiState.toastCallback(TRApp.i18n.t("toastTaxSaved"));
+      });
+    }
+
+    const btnRecClear = $("btnClearReconcile");
+    if (btnRecClear) {
+      btnRecClear.addEventListener("click", () => {
+        const sKey = scopeKeyFor(getState());
+        TRApp.taxBackpack.saveReconciliationEntry(sKey, {
+          officialGains: null,
+          officialLosses: null,
+          officialTaxes: null,
+          officialNetTrading: null,
+          note: "",
+        });
+        if (uiState.reRenderCallback) uiState.reRenderCallback();
+      });
+    }
+
+    // Audit Exports
+    const btnAuditCsv = $("btnTaxExportCsv");
+    if (btnAuditCsv) {
+      btnAuditCsv.addEventListener("click", () => {
+        if (!uiState.lastTaxData) return;
+        const csv = TRApp.taxBackpack.exportAuditCSV(uiState.lastTaxData);
+        downloadFile(csv, `cassetto-fiscale-audit-${uiState.lastTaxData.endDate}.csv`, "text/csv;charset=utf-8;");
+        if (uiState.toastCallback) uiState.toastCallback(TRApp.i18n.t("toastAuditExported"));
+      });
+    }
+
+    const btnAuditJson = $("btnTaxExportJson");
+    if (btnAuditJson) {
+      btnAuditJson.addEventListener("click", () => {
+        if (!uiState.lastTaxData) return;
+        const json = TRApp.taxBackpack.exportAuditJSON(uiState.lastTaxData);
+        downloadFile(json, `cassetto-fiscale-audit-${uiState.lastTaxData.endDate}.json`, "application/json;charset=utf-8;");
+        if (uiState.toastCallback) uiState.toastCallback(TRApp.i18n.t("toastAuditExported"));
+      });
+    }
+
+    const btnPrint = $("btnTaxPrint");
+    if (btnPrint) {
+      btnPrint.addEventListener("click", printAuditReport);
+    }
+
+    // Coach sort buttons
+    const sortGroup = $("coachSortGroup");
+    if (sortGroup) {
+      sortGroup.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-coach-sort]");
+        if (!btn) return;
+        uiState.coachSortBy = btn.getAttribute("data-coach-sort");
+        sortGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        if (uiState.reRenderCallback) uiState.reRenderCallback();
+      });
+    }
+
+    // Coach threshold pills
+    const ticketGroup = $("coachTicketGroup");
+    if (ticketGroup) {
+      ticketGroup.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-ticket-max]");
+        if (!btn) return;
+        uiState.smallTicketThreshold = Number(btn.getAttribute("data-ticket-max"));
+        ticketGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        if (uiState.reRenderCallback) uiState.reRenderCallback();
+      });
+    }
+
+    const reentryGroup = $("coachReentryGroup");
+    if (reentryGroup) {
+      reentryGroup.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-reentry-days]");
+        if (!btn) return;
+        uiState.reentryWindowDays = Number(btn.getAttribute("data-reentry-days"));
+        reentryGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        if (uiState.reRenderCallback) uiState.reRenderCallback();
+      });
+    }
+  }
+
+  TRApp.extensionsUI = {
+    init: ({ getState, reRender, showToast }) => {
+      uiState.reRenderCallback = reRender;
+      uiState.toastCallback = showToast;
+      bindExtensionEvents(getState);
+    },
+    render: (analytics, appState) => {
+      renderTaxTab(analytics, appState);
+      renderCoachTab(analytics, appState);
+    },
+  };
+})(window);
