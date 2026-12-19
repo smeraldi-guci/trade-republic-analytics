@@ -687,5 +687,94 @@
     assert(ana.periodSummary.hasOfficialCashBalance === true, "hasOfficialCashBalance must be true");
   });
 
+  // 23. Operatività Overhaul: Executive Summary, Health Score, Profit Factor, Strengths/Weaknesses & Open Positions
+  test("Operatività: Executive Summary, Profit Factor, Top/Flop Winners & Open Positions", () => {
+    const movs = [
+      // Winner closed: AAPL +200 gross, -2 fees = +198 net (held 4 days)
+      { date: "2026-02-01", category: "TRADING", type: "BUY", assetClass: "STOCK", title: "APPLE INC", isin: "US0378331005", shares: 10, price: 100, amount: -1000, commission: -1, tax: 0, currency: "EUR", cashImpact: -1001, broker: "Fineco" },
+      { date: "2026-02-05", category: "TRADING", type: "SELL", assetClass: "STOCK", title: "APPLE INC", isin: "US0378331005", shares: 10, price: 120, amount: 1200, commission: -1, tax: 0, currency: "EUR", cashImpact: 1199, broker: "Fineco" },
+      // Loser closed: STM -100 gross, -2 fees = -102 net (held 20 days)
+      { date: "2026-03-01", category: "TRADING", type: "BUY", assetClass: "STOCK", title: "STMICROELECTRONICS", isin: "NL0000226223", shares: 10, price: 50, amount: -500, commission: -1, tax: 0, currency: "EUR", cashImpact: -501, broker: "Fineco" },
+      { date: "2026-03-21", category: "TRADING", type: "SELL", assetClass: "STOCK", title: "STMICROELECTRONICS", isin: "NL0000226223", shares: 10, price: 40, amount: 400, commission: -1, tax: 0, currency: "EUR", cashImpact: 399, broker: "Fineco" },
+      // Open position with unrealized gain (price override 150 vs 100 PMC -> +500 unrealized)
+      { date: "2026-04-01", category: "TRADING", type: "BUY", assetClass: "STOCK", title: "NVIDIA CORP", isin: "US67066G1040", shares: 10, price: 100, amount: -1000, commission: -1, tax: 0, currency: "EUR", cashImpact: -1001, broker: "Fineco" },
+    ];
+    const ana = engine.computeAnalytics(movs, {
+      startDate: "2026-01-01",
+      endDate: "2026-12-31",
+      method: "PMC",
+      customPrices: { US67066G1040: 150 },
+    });
+    const insights = coach.computeCoachInsights(ana, movs, { isHistoricalPeriod: false });
+    assert(insights.summary && insights.summary.healthScore >= 15 && insights.summary.healthScore <= 98, "healthScore in valid range");
+    assert(insights.summary.profitFactor > 1.5, `Expected Profit Factor > 1.5, got ${insights.summary.profitFactor}`);
+    assert(insights.summary.narrativeIt.includes("APPLE INC"), "Italian narrative mentions top winner");
+    assert(insights.strengthsWeaknesses.closed.winnersEur[0].isin === "US0378331005", "Closed top winner must be AAPL");
+    assert(insights.strengthsWeaknesses.closed.losersEur[0].isin === "NL0000226223", "Closed top loser must be STM");
+    assert(insights.strengthsWeaknesses.combined.winnersEur[0].isin === "US67066G1040", "Combined top winner including open must be NVDA (+500)");
+    assert(insights.strengthsWeaknesses.combined.winnersEur[0].hasOpen === true, "Open winner must carry hasOpen flag");
+    assertClose(insights.strengthsWeaknesses.behavior.avgWinHoldingDays, 4, 0.2, "avgWinHoldingDays should be ~4d");
+    assertClose(insights.strengthsWeaknesses.behavior.avgLossHoldingDays, 20, 0.2, "avgLossHoldingDays should be ~20d");
+    assert(insights.strengthsWeaknesses.sectorRanking.length >= 1, "sectorRanking populated");
+    assert(insights.strengthsWeaknesses.behavior.bestMonth && insights.strengthsWeaknesses.behavior.bestMonth.ym === "2026-02", "bestMonth should be 2026-02");
+    assert(insights.strengthsWeaknesses.behavior.worstMonth && insights.strengthsWeaknesses.behavior.worstMonth.ym === "2026-03", "worstMonth should be 2026-03");
+  });
+
+  // 24. Unified Drill-Down Dialog: KPI Matrix & Pure Dataset Builders (Dividends, Taxes, Asset, Month/Quarter, Waterfall)
+  test("Drill-Down: KPI Matrix & Pure Dataset Builders", () => {
+    const dd = TRApp.drilldown;
+    assert(dd, "TRApp.drilldown module loaded");
+    assert(dd.isKpiDrillable("dividends") === true, "dividends KPI must be drillable");
+    assert(dd.isKpiDrillable("netGain") === true, "netGain KPI must be drillable");
+    assert(dd.isKpiDrillable("otherTaxes") === true, "otherTaxes KPI must be drillable");
+    assert(dd.isKpiDrillable("stockReturn") === false, "stockReturn KPI must remain non-drillable");
+    assert(dd.isKpiDrillable("cashEst") === false, "cashEst KPI must remain non-drillable");
+
+    const movs = [
+      { date: "2025-11-10", category: "TRADING", type: "BUY", assetClass: "STOCK", title: "ENEL", isin: "IT0003128367", shares: 100, price: 6.5, amount: -650, commission: -2.95, tax: 0, currency: "EUR", cashImpact: -652.95, broker: "Fineco" },
+      { date: "2026-02-15", category: "TRADING", type: "SELL", assetClass: "STOCK", title: "ENEL", isin: "IT0003128367", shares: 50, price: 7.5, amount: 375, commission: -2.95, tax: -10, currency: "EUR", cashImpact: 362.05, broker: "Fineco" },
+      { date: "2026-03-10", category: "CASH", type: "DIVIDEND", assetClass: "", title: "ENEL", isin: "IT0003128367", shares: 0, price: 0, amount: 25, commission: 0, tax: -6.5, currency: "EUR", cashImpact: 18.5, broker: "Fineco" },
+      { date: "2026-03-31", category: "CASH", type: "STAMP_DUTY_DOSSIER", assetClass: "", title: "Imposta bollo titoli", isin: "", shares: 0, price: 0, amount: -8.2, commission: 0, tax: 0, currency: "EUR", cashImpact: -8.2, broker: "Fineco" },
+    ];
+    const ana = engine.computeAnalytics(movs, { startDate: "2026-01-01", endDate: "2026-12-31", method: "PMC" });
+
+    const divSpec = dd.buildDatasetForKpi("dividends", ana, movs);
+    assert(divSpec.mode === "movements" && divSpec.rows.length === 1, `Expected 1 dividend movement, got ${divSpec.rows.length}`);
+
+    const otherTaxSpec = dd.buildDatasetForKpi("otherTaxes", ana, movs);
+    assert(otherTaxSpec.rows.length === 1 && otherTaxSpec.rows[0].type === "STAMP_DUTY_DOSSIER", "otherTaxes builder isolates stamp duty");
+
+    const assetSpec = dd.buildDatasetForAsset("IT0003128367", "ENEL", ana, movs, { preferAllHistory: true });
+    assert(assetSpec.rows.length === 3, `Open asset drill-down must include prior-year BUY + 2026 SELL + 2026 DIVIDEND (3 rows), got ${assetSpec.rows.length}`);
+
+    const monthSpec = dd.buildDatasetForMonth({ key: "2026-02", netGain: 37.05, feesAndTaxes: -12.95 }, ana, movs);
+    assert(monthSpec.mode === "closed" && monthSpec.rows.length === 1, "Monthly drill-down returns closed trade in 2026-02");
+
+    const qSpec = dd.buildDatasetForMonth({ key: "2026-Q1", netGain: 37.05, feesAndTaxes: -12.95 }, ana, movs);
+    assert(qSpec.mode === "closed" && qSpec.rows.length === 1, "Quarterly drill-down returns closed trade in 2026-Q1");
+
+    const wfCommSpec = dd.buildDatasetForWaterfall("commissions", ana, movs);
+    assert(wfCommSpec.rows.length === 1 && Math.abs(wfCommSpec.rows[0].commission) > 2, "Waterfall commissions returns fee-bearing orders in period");
+  });
+
+  // 25. Historical Year Allocation: Invested Capital by Asset & Sector + Sector Drill-Down
+  test("Historical Year Allocation: Invested by Asset/Sector & Drill-Down", () => {
+    const movs = [
+      { date: "2025-02-10", category: "TRADING", type: "BUY", assetClass: "STOCK", title: "APPLE INC", isin: "US0378331005", shares: 10, price: 200, amount: -2000, commission: -2, tax: 0, currency: "EUR", cashImpact: -2002, broker: "Fineco" },
+      { date: "2025-04-12", category: "TRADING", type: "SELL", assetClass: "STOCK", title: "APPLE INC", isin: "US0378331005", shares: 10, price: 220, amount: 2200, commission: -2, tax: 0, currency: "EUR", cashImpact: 2198, broker: "Fineco" },
+      { date: "2025-06-15", category: "TRADING", type: "BUY", assetClass: "STOCK", title: "UNICREDIT", isin: "IT0005239360", shares: 100, price: 30, amount: -3000, commission: -2, tax: 0, currency: "EUR", cashImpact: -3002, broker: "Fineco" },
+    ];
+    const ana = engine.computeAnalytics(movs, { startDate: "2025-01-01", endDate: "2025-12-31", method: "PMC" });
+    const byAsset = ana.charts.investedAllocationByAsset;
+    const bySec = ana.charts.investedAllocationBySector;
+    assert(byAsset.length === 2, `Expected 2 invested assets in 2025, got ${byAsset.length}`);
+    assert(byAsset[0].isin === "IT0005239360" && byAsset[0].value === 3000, "Top invested asset in 2025 must be UNICREDIT (3000 EUR)");
+    assert(byAsset[1].isin === "US0378331005" && byAsset[1].value === 2000, "Closed trade AAPL (2000 EUR bought) must still appear in 2025 invested allocation");
+    const pctSum = bySec.reduce((s, x) => s + x.pct, 0);
+    assertClose(pctSum, 1.0, 0.001, "Sector invested pct must sum to 100%");
+    const secDd = TRApp.drilldown.buildDatasetForSector(bySec[0], ana, movs, { historicalInvestedMode: true });
+    assert(secDd.mode === "movements" && secDd.rows.length === 1, "Historical sector drill-down returns trading movements in that sector");
+  });
+
   global.__EXTENSION_TEST_RESULTS__ = results;
 })(window);
