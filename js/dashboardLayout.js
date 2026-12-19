@@ -11,7 +11,9 @@
     "winRate",
     "invested",
     "interest",
+    "dividends",
     "feesTaxes",
+    "otherTaxes",
     "cashEst",
   ];
 
@@ -21,6 +23,7 @@
     "monthlyBar",
     "waterfall",
     "allocation",
+    "sectorAllocation",
     "etfQuote",
   ];
 
@@ -55,9 +58,19 @@
       en: ["Net Cash Interest", "Cash interest net of withholding tax"],
       primary: false,
     },
+    dividends: {
+      it: ["Dividendi Netti", "Dividendi azionari accreditati nel periodo al netto delle ritenute"],
+      en: ["Net Dividends", "Stock dividends credited in period net of withholding taxes"],
+      primary: false,
+    },
     feesTaxes: {
       it: ["Commissioni & Tasse Trading", "Impatto complessivo di commissioni pagate e tasse trading"],
       en: ["Trading Fees & Taxes", "Total paid commissions and trading taxes"],
+      primary: false,
+    },
+    otherTaxes: {
+      it: ["Tobin Tax & Bolli", "Imposta di bollo dossier titoli, bollo conto e Tobin Tax"],
+      en: ["Tobin Tax & Stamp Duty", "Securities stamp duty, account stamp duty, and Tobin Tax"],
       primary: false,
     },
     cashEst: {
@@ -134,8 +147,12 @@
       en: ["Waterfall: Gross to Net Bridge (€)", "Sequential impact of fees and taxes on closed trades"],
     },
     allocation: {
-      it: ["Allocazione Attuale Portafoglio", "Diagramma a torta per Asset Class (Azioni vs ETF) o Per Titolo"],
-      en: ["Current Portfolio Allocation", "Donut chart by Asset Class or Individual Holding"],
+      it: ["Allocazione Attuale Portafoglio", "Diagramma a torta con palette colori per settore e dettaglio per titolo"],
+      en: ["Current Portfolio Allocation", "Donut chart with sector color families and per-holding breakdown"],
+    },
+    sectorAllocation: {
+      it: ["Allocazione Settoriale (%)", "Peso percentuale del portafoglio aperto suddiviso per settore di appartenenza"],
+      en: ["Sector Allocation (%)", "Open portfolio percentage breakdown grouped by market sector"],
     },
     etfQuote: {
       it: ["Quotazione ETF di Riferimento", "Widget interattivo per modificare il prezzo attuale dell'ETF"],
@@ -182,10 +199,30 @@
       if (parsed && Array.isArray(parsed.kpis) && Array.isArray(parsed.charts)) {
         const validKpis = parsed.kpis.filter((id) => Boolean(KPI_CATALOG_META[id]));
         const validCharts = parsed.charts.filter((id) => Boolean(CHART_CATALOG_META[id]));
+        // Smoothly add the new default Sector Allocation chart for users migrating from layout v1
+        if ((parsed.version || 1) < 2 && !validCharts.includes("sectorAllocation")) {
+          const allocIdx = validCharts.indexOf("allocation");
+          if (allocIdx >= 0) validCharts.splice(allocIdx + 1, 0, "sectorAllocation");
+          else validCharts.push("sectorAllocation");
+        }
+        // Smoothly add auto-contextual Dividends & Tobin/Stamp Duty KPIs for users migrating from layout v2
+        if ((parsed.version || 1) < 3) {
+          if (!validKpis.includes("dividends")) {
+            const intIdx = validKpis.indexOf("interest");
+            if (intIdx >= 0) validKpis.splice(intIdx + 1, 0, "dividends");
+            else validKpis.push("dividends");
+          }
+          if (!validKpis.includes("otherTaxes")) {
+            const feeIdx = validKpis.indexOf("feesTaxes");
+            if (feeIdx >= 0) validKpis.splice(feeIdx + 1, 0, "otherTaxes");
+            else validKpis.push("otherTaxes");
+          }
+        }
         layoutState = {
           kpis: validKpis,
           charts: validCharts,
         };
+        if ((parsed.version || 1) < 3) saveLayout();
       }
     } catch {
       layoutState = { kpis: DEFAULT_KPIS.slice(), charts: DEFAULT_CHARTS.slice() };
@@ -193,7 +230,7 @@
   }
 
   function saveLayout() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, ...layoutState }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 3, ...layoutState }));
   }
 
   function resetLayout() {

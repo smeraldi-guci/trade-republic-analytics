@@ -8,6 +8,10 @@
     reentryWindowDays: 5,
     lastTaxData: null,
     lastCoachData: null,
+    lastAnalytics: null,
+    lastAppState: null,
+    lastCoachScopeSignature: "",
+    coachRenderToken: 0,
     reRenderCallback: null,
     toastCallback: null,
   };
@@ -35,7 +39,12 @@
   }
 
   function scopeKeyFor(state) {
-    return `${state.startDate}_${state.endDate}`;
+    const brokerPart = state.brokerScopeKey && state.brokerScopeKey !== "ALL" ? `__${state.brokerScopeKey}` : "";
+    const monthsPart =
+      Array.isArray(state.selectedMonths) && state.selectedMonths.length > 0 && state.selectedMonths.length < 12
+        ? `__m${state.selectedMonths.slice().sort().join("-")}`
+        : "";
+    return `${state.startDate}_${state.endDate}${monthsPart}${brokerPart}`;
   }
 
   function statusBadgeHtml(status, t) {
@@ -60,8 +69,11 @@
     const taxData = TRApp.taxBackpack.computeTaxSummary(appState.movements, {
       startDate: appState.startDate,
       endDate: appState.endDate,
+      selectedMonths: appState.selectedMonths || [],
       priorLosses,
       reconciliationEntry: recEntry,
+      officialPnl: appState.officialPnl || null,
+      officialTax: appState.officialTax || null,
     });
     uiState.lastTaxData = taxData;
 
@@ -90,9 +102,17 @@
         accent: pmc.minusvalenze > 0 ? "var(--crimson)" : "var(--text-muted)",
       },
       {
-        label: t("taxKpiWithheld"),
+        label: z.hasOfficialTax
+          ? lang === "en"
+            ? "Official Capital Gain Taxes"
+            : "Imposte Trading (Zainetto / CSV)"
+          : t("taxKpiWithheld"),
         value: i18n.formatCurrency(pmc.tradingTaxWithheld),
-        sub: t("taxKpiWithheldSub"),
+        sub: z.hasOfficialTax
+          ? lang === "en"
+            ? `Official Zainetto Fiscale (${i18n.formatCurrency(z.officialRecoveredPeriod)} losses offset)`
+            : `Zainetto Fiscale ufficiale (${i18n.formatCurrency(z.officialRecoveredPeriod)} minus recuperate)`
+          : t("taxKpiWithheldSub"),
         accent: "var(--amber)",
       },
       {
@@ -145,14 +165,51 @@
           <td class="num">${i18n.formatCurrency(pmc.theoreticalTax26 - fifo.theoreticalTax26, true)}</td>
         </tr>
         <tr class="row-highlight">
-          <td>${lang === "en" ? "Actual Trading Tax Withheld (CSV)" : "Imposte Trading trattenute (CSV)"}</td>
+          <td>${
+            z.hasOfficialTax
+              ? lang === "en"
+                ? "Actual Trading Tax Paid (Zainetto / CSV)"
+                : "Imposte Trading pagate (Zainetto / CSV)"
+              : lang === "en"
+              ? "Actual Trading Tax Withheld (CSV)"
+              : "Imposte Trading trattenute (CSV)"
+          }</td>
           <td class="num text-cost">${i18n.formatCurrency(pmc.tradingTaxWithheld)}</td>
           <td class="num text-cost">${i18n.formatCurrency(fifo.tradingTaxWithheld)}</td>
           <td class="num text-zero">0,00 €</td>
         </tr>
       </tbody>`;
 
-    $("taxZainettoSummary").innerHTML = `
+    $("taxZainettoSummary").innerHTML = z.hasOfficialTax
+      ? `
+      <div class="zainetto-grid">
+        <div class="zainetto-stat">
+          <span>${lang === "en" ? "Losses Offset in Period (Official)" : "Minusvalenze recuperate nel periodo"}</span>
+          <strong class="text-pos">${i18n.formatCurrency(z.officialRecoveredPeriod)}</strong>
+        </div>
+        <div class="zainetto-stat">
+          <span>${lang === "en" ? "Capital Gain Tax Paid (Official)" : "Imposte Capital Gain pagate"}</span>
+          <strong class="text-cost">${i18n.formatCurrency(-z.officialTaxPaidAbs)}</strong>
+        </div>
+        <div class="zainetto-stat">
+          <span>${lang === "en" ? "Manual External Losses Added" : "Minusvalenze esterne manuali"}</span>
+          <strong>${i18n.formatCurrency(z.activePriorLossesTotal)}</strong>
+        </div>
+        <div class="zainetto-stat zainetto-stat-highlight">
+          <span>${
+            lang === "en"
+              ? `Official Residual Losses (${formatScopeDate(z.officialLatestDate, lang)})`
+              : `Minusvalenze residue ufficiali (${formatScopeDate(z.officialLatestDate, lang)})`
+          } <span class="badge badge-success" style="margin-left:4px;font-size:0.68rem">${escapeHtml(t("officialTaxBadge"))}</span></span>
+          <strong>${i18n.formatCurrency(z.remainingBackpack)}</strong>
+        </div>
+      </div>
+      <div class="tax-note-muted">${
+        lang === "en"
+          ? "Values sourced directly from the imported official Zainetto Fiscale statement for the active period."
+          : "Dati letti direttamente dallo Zainetto Fiscale ufficiale importato per il periodo selezionato."
+      }</div>`
+      : `
       <div class="zainetto-grid">
         <div class="zainetto-stat">
           <span>${lang === "en" ? "Active Prior/External Losses" : "Minusvalenze pregresse attive"}</span>
@@ -333,6 +390,81 @@
     }
   }
 
+  function formatScopeDate(iso, lang) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || "";
+    if (lang === "en") return iso;
+    const [y, m, d] = iso.split("-");
+    return `${d}/${m}/${y}`;
+  }
+
+  function buildCoachScopeInfo(analytics, appState, lang) {
+    const brokers = Array.isArray(appState.selectedBrokers) ? appState.selectedBrokers : [];
+    const brokerLabel =
+      brokers.length === 0
+        ? lang === "en"
+          ? "All banks"
+          : "Tutte le banche"
+        : brokers.join(", ");
+    const startFmt = formatScopeDate(analytics.startDate, lang);
+    const endFmt = formatScopeDate(analytics.endDate, lang);
+    const months = Array.isArray(appState.selectedMonths) ? appState.selectedMonths : [];
+    const shortM =
+      lang === "en"
+        ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        : ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
+    const monthsLabel =
+      months.length > 0 && months.length < 12
+        ? months
+            .slice()
+            .sort()
+            .map((mm) => shortM[Number(mm) - 1])
+            .join(", ")
+        : "";
+    const sig = `${brokerLabel}|${analytics.startDate}|${analytics.endDate}|${months.join(",")}|${analytics.method}|${uiState.coachSortBy}|${uiState.smallTicketThreshold}|${uiState.reentryWindowDays}|${(appState.movements || []).length}`;
+    return { brokerLabel, periodLabel: `${startFmt} – ${endFmt}`, monthsLabel, sig };
+  }
+
+  function setCoachLoading(isLoading, lang) {
+    const tab = $("tab-coach");
+    const banner = $("coachLoadingBanner");
+    const textEl = $("coachLoadingText");
+    if (textEl) {
+      textEl.textContent = lang === "en" ? "Recalculating insights..." : "Ricalcolo suggerimenti...";
+    }
+    if (tab) tab.classList.toggle("is-coach-loading", isLoading);
+    if (banner) banner.classList.toggle("hidden", !isLoading);
+  }
+
+  function renderCoachTabWithLoader(analytics, appState, forceLoader) {
+    if (!analytics || !appState) return;
+    const lang = TRApp.i18n ? TRApp.i18n.getLang() : "it";
+    const totalRecords =
+      ((appState.movements && appState.movements.length) || 0) +
+      ((analytics.closedInPeriod && analytics.closedInPeriod.length) || 0);
+    const coachTabActive = $("tab-coach") && $("tab-coach").classList.contains("active");
+    const shouldShowLoader = coachTabActive && (forceLoader || totalRecords >= 120);
+
+    if (!shouldShowLoader) {
+      renderCoachTab(analytics, appState);
+      return;
+    }
+
+    const token = ++uiState.coachRenderToken;
+    setCoachLoading(true, lang);
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        if (token !== uiState.coachRenderToken) return;
+        try {
+          renderCoachTab(analytics, appState);
+        } finally {
+          if (token === uiState.coachRenderToken) {
+            setCoachLoading(false, lang);
+          }
+        }
+      }, 18);
+    });
+  }
+
   function renderCoachTab(analytics, appState) {
     const root = $("tab-coach");
     if (!root) return;
@@ -341,14 +473,30 @@
     const t = i18n.t;
     const lang = i18n.getLang();
 
+    const scope = buildCoachScopeInfo(analytics, appState, lang);
+    uiState.lastCoachScopeSignature = scope.sig;
+
+    const scopeStrip = $("coachScopeStrip");
+    if (scopeStrip) {
+      scopeStrip.innerHTML = `
+        <span class="coach-scope-pill">${lang === "en" ? "Bank" : "Banca"}: <strong>${escapeHtml(scope.brokerLabel)}</strong></span>
+        <span class="coach-scope-pill">${lang === "en" ? "Period" : "Periodo"}: <strong>${escapeHtml(scope.periodLabel)}</strong></span>
+        ${scope.monthsLabel ? `<span class="coach-scope-pill">${lang === "en" ? "Months" : "Mesi"}: <strong>${escapeHtml(scope.monthsLabel)}</strong></span>` : ""}
+        <span class="coach-scope-pill">${lang === "en" ? "Closed" : "Chiuse"}: <strong>${analytics.closedInPeriod.length}</strong></span>`;
+    }
+
+    const isHistoricalPeriod = Boolean(appState && appState.isHistoricalPeriod);
     const coach = TRApp.tradeCoach.computeCoachInsights(analytics, appState.movements, {
       smallTicketThreshold: uiState.smallTicketThreshold,
       reentryWindowDays: uiState.reentryWindowDays,
+      scopeLabel: `${scope.brokerLabel} · ${scope.periodLabel}`,
+      isHistoricalPeriod,
     });
     uiState.lastCoachData = coach;
 
     const c = coach.costs;
     const m = coach.metrics;
+    const hasTaxes = Math.abs(analytics.periodSummary.tradingTaxes || 0) > 0.01;
 
     // 1. KPI Summary Row
     $("coachKpis").innerHTML = [
@@ -362,12 +510,22 @@
         }),
         accent: c.feeShareOfGrossPct > 0.1 ? "var(--crimson)" : "var(--amber)",
       },
-      {
-        label: t("coachKpiTaxGross"),
-        value: i18n.formatPct(c.taxIncidenceOnGrossPct, 2),
-        sub: t("coachKpiTaxGrossSub"),
-        accent: "var(--amber)",
-      },
+      hasTaxes
+        ? {
+            label: t("coachKpiTaxGross"),
+            value: i18n.formatPct(c.taxIncidenceOnGrossPct, 2),
+            sub: t("coachKpiTaxGrossSub"),
+            accent: "var(--amber)",
+          }
+        : {
+            label: lang === "en" ? "Avg Fee / Order" : "Commissione Media / Ordine",
+            value: i18n.formatCurrency(c.avgFeePerOrder || 0),
+            sub:
+              lang === "en"
+                ? `${c.paidFeeOrdersCount} paid orders · avg ticket ${i18n.formatCurrency(c.avgTicketEur)}`
+                : `${c.paidFeeOrdersCount} ordini con fee · ticket medio ${i18n.formatCurrency(c.avgTicketEur)}`,
+            accent: "var(--amber)",
+          },
       {
         label: t("coachKpiExpectancy"),
         value: i18n.formatCurrency(m.expectancyNetEur, true),
@@ -380,10 +538,12 @@
       {
         label: t("coachKpiHoldingDd"),
         value: `${i18n.formatNumber(m.avgHoldingDays, 1)} ${lang === "en" ? "d" : "g"}`,
-        sub: t("coachKpiHoldingDdSub", {
-          dd: i18n.formatCurrency(m.maxDrawdownEur),
-          openPl: i18n.formatCurrency(m.openUnrealizedPl, true),
-        }),
+        sub: isHistoricalPeriod
+          ? t("coachKpiHoldingDdHistoricalSub", { dd: i18n.formatCurrency(m.maxDrawdownEur) })
+          : t("coachKpiHoldingDdSub", {
+              dd: i18n.formatCurrency(m.maxDrawdownEur),
+              openPl: i18n.formatCurrency(m.openUnrealizedPl, true),
+            }),
         accent: "var(--blue)",
       },
     ]
@@ -601,7 +761,7 @@
 </head>
 <body>
   <button onclick="window.print()" style="float:right;padding:6px 12px;cursor:pointer">Stampa / Salva PDF</button>
-  <h1>Audit Cassetto Fiscale — Trade Republic Analytics</h1>
+  <h1>Audit Cassetto Fiscale — Vantage</h1>
   <div class="meta">Periodo: ${escapeHtml(data.startDate)} → ${escapeHtml(data.endDate)} · Metodo riferimento: PMC · Generato: ${new Date().toLocaleString("it-IT")}</div>
   <div class="disclaimer">${escapeHtml(data.disclaimerIt)}</div>
   <h3>Riepilogo Fiscale Stimato — Solo Trading (PMC)</h3>
@@ -733,7 +893,11 @@
         if (!btn) return;
         uiState.coachSortBy = btn.getAttribute("data-coach-sort");
         sortGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        if (uiState.reRenderCallback) uiState.reRenderCallback();
+        if (uiState.lastAnalytics && uiState.lastAppState) {
+          renderCoachTabWithLoader(uiState.lastAnalytics, uiState.lastAppState, false);
+        } else if (uiState.reRenderCallback) {
+          uiState.reRenderCallback();
+        }
       });
     }
 
@@ -745,7 +909,11 @@
         if (!btn) return;
         uiState.smallTicketThreshold = Number(btn.getAttribute("data-ticket-max"));
         ticketGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        if (uiState.reRenderCallback) uiState.reRenderCallback();
+        if (uiState.lastAnalytics && uiState.lastAppState) {
+          renderCoachTabWithLoader(uiState.lastAnalytics, uiState.lastAppState, true);
+        } else if (uiState.reRenderCallback) {
+          uiState.reRenderCallback();
+        }
       });
     }
 
@@ -756,7 +924,11 @@
         if (!btn) return;
         uiState.reentryWindowDays = Number(btn.getAttribute("data-reentry-days"));
         reentryGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        if (uiState.reRenderCallback) uiState.reRenderCallback();
+        if (uiState.lastAnalytics && uiState.lastAppState) {
+          renderCoachTabWithLoader(uiState.lastAnalytics, uiState.lastAppState, true);
+        } else if (uiState.reRenderCallback) {
+          uiState.reRenderCallback();
+        }
       });
     }
   }
@@ -768,8 +940,25 @@
       bindExtensionEvents(getState);
     },
     render: (analytics, appState) => {
+      uiState.lastAnalytics = analytics;
+      uiState.lastAppState = appState;
       renderTaxTab(analytics, appState);
-      renderCoachTab(analytics, appState);
+      const coachActive = $("tab-coach") && $("tab-coach").classList.contains("active");
+      if (coachActive) {
+        renderCoachTabWithLoader(analytics, appState, false);
+      } else {
+        // Mark scope dirty so clicking the Suggerimenti tab recalculates smoothly with loader
+        uiState.lastCoachScopeSignature = "";
+      }
+    },
+    onTabActivated: (tabName) => {
+      if (tabName === "coach" && uiState.lastAnalytics && uiState.lastAppState) {
+        const lang = TRApp.i18n ? TRApp.i18n.getLang() : "it";
+        const scope = buildCoachScopeInfo(uiState.lastAnalytics, uiState.lastAppState, lang);
+        if (scope.sig !== uiState.lastCoachScopeSignature) {
+          renderCoachTabWithLoader(uiState.lastAnalytics, uiState.lastAppState, false);
+        }
+      }
     },
   };
 })(window);

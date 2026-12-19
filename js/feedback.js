@@ -1,4 +1,4 @@
-/* Trade Republic Analytics — Privacy-First Multi-Channel Feedback Module (Zero-Backend) */
+/* Vantage — Privacy-First Multi-Channel Feedback Module (Zero-Backend) */
 (function (global) {
   const TRApp = (global.TRApp = global.TRApp || {});
 
@@ -7,7 +7,7 @@
     email: "tr_analytics_feedback_email_v1",
   };
 
-  const APP_VERSION = "1.0.0";
+  const APP_VERSION = "1.1.0";
   const recentErrors = [];
 
   // Lightweight runtime error capture for opt-in technical diagnostics (never touches financial data)
@@ -342,7 +342,7 @@
       saveDefaultEmail(recipient);
       persistDraft(entry);
 
-      const subject = `[Trade Republic Analytics] ${entry.type === "bug" ? "Bug" : "Feature"}: ${entry.title}`;
+      const subject = `[Vantage] ${entry.type === "bug" ? "Bug" : "Feature"}: ${entry.title}`;
       const body = formatReportMarkdown(entry);
       const mailto = `mailto:${encodeURIComponent(recipient)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
       window.location.href = mailto;
@@ -355,14 +355,14 @@
       const list = loadItems();
       if (!list.length) return;
       const combined = list.map(formatReportMarkdown).join("\n\n---\n\n");
-      downloadText(combined, `trade-republic-feedback-backlog.md`, "text/markdown;charset=utf-8;");
+      downloadText(combined, `vantage-feedback-backlog.md`, "text/markdown;charset=utf-8;");
       if (toastFn) toastFn(TRApp.i18n.t("fbToastDownloaded"));
     });
 
     $("btnFbExportArchiveJson").addEventListener("click", () => {
       const list = loadItems();
       if (!list.length) return;
-      downloadText(JSON.stringify(list, null, 2), `trade-republic-feedback-backlog.json`, "application/json;charset=utf-8;");
+      downloadText(JSON.stringify(list, null, 2), `vantage-feedback-backlog.json`, "application/json;charset=utf-8;");
       if (toastFn) toastFn(TRApp.i18n.t("fbToastDownloaded"));
     });
 

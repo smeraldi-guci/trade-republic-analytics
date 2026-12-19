@@ -90,11 +90,36 @@
     localStorage.setItem(STORAGE_KEYS.reconcile, JSON.stringify({ version: 1, scopes: map }));
   }
 
+  function renameBrokerInReconciliation(oldName, newName) {
+    if (!oldName || !newName || oldName === newName) return;
+    try {
+      const map = loadReconciliationMap();
+      let changed = false;
+      const next = {};
+      Object.keys(map).forEach((k) => {
+        const parts = k.split("__");
+        if (parts.length === 2) {
+          const brokers = parts[1].split("|").map((b) => (b === oldName ? newName : b));
+          const nk = `${parts[0]}__${Array.from(new Set(brokers)).sort().join("|")}`;
+          if (nk !== k) changed = true;
+          next[nk] = map[k];
+        } else {
+          next[k] = map[k];
+        }
+      });
+      if (changed) {
+        localStorage.setItem(STORAGE_KEYS.reconcile, JSON.stringify({ version: 1, scopes: next }));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   /**
    * Traces closed trades with linked transaction_ids (sell tx + contributing buy txs)
    * using the same PMC / FIFO semantics as TRApp.engine without altering TRApp.engine.
    */
-  function buildLinkedClosedAudit(allMovements, endDate, method) {
+  function buildLinkedClosedAudit(allMovements, endDate, method, officialPnl) {
     const ordered = allMovements
       .map((m, idx) => ({
         ...m,
@@ -109,7 +134,8 @@
 
     ordered.forEach((m) => {
       if (m.category !== "TRADING") return;
-      const key = m.isin || m.title;
+      const broker = m.broker || "Trade Republic";
+      const key = `${broker}::${m.isin || m.title}`;
       if (!inventory[key]) {
         inventory[key] = {
           shares: 0,
@@ -137,12 +163,17 @@
         });
         pos.activeBuyIds.push(m.transaction_id);
       } else if (m.type === "SELL") {
+        // Skip unmatched sell portions (bought before imported history) so missing cost basis never inflates plusvalenze
+        const matchedShares = Math.min(absShares, pos.shares);
+        if (matchedShares <= 1e-7) return;
+        const matchFrac = absShares > 1e-9 ? matchedShares / absShares : 1;
+
         let costBasis = 0;
         let allocatedBuyFee = 0;
         let linkedBuyIds = [];
 
         if (method === "FIFO") {
-          let remaining = absShares;
+          let remaining = matchedShares;
           while (remaining > 1e-9 && pos.lots.length > 0) {
             const lot = pos.lots[0];
             const take = Math.min(remaining, lot.shares);
@@ -156,15 +187,15 @@
             remaining -= take;
             if (lot.shares <= 1e-7) pos.lots.shift();
           }
-          pos.shares = Math.max(0, pos.shares - absShares);
+          pos.shares = Math.max(0, pos.shares - matchedShares);
           pos.costPool = pos.lots.reduce((s, l) => s + l.cost, 0);
           pos.feePool = pos.lots.reduce((s, l) => s + l.fee, 0);
         } else {
-          const ratio = pos.shares > 1e-9 ? Math.min(1, absShares / pos.shares) : 0;
+          const ratio = pos.shares > 1e-9 ? Math.min(1, matchedShares / pos.shares) : 0;
           costBasis = pos.costPool * ratio;
           allocatedBuyFee = pos.feePool * ratio;
           linkedBuyIds = Array.from(new Set(pos.activeBuyIds));
-          pos.shares = Math.max(0, pos.shares - absShares);
+          pos.shares = Math.max(0, pos.shares - matchedShares);
           pos.costPool = Math.max(0, pos.costPool - costBasis);
           pos.feePool = Math.max(0, pos.feePool - allocatedBuyFee);
           if (pos.shares < 1e-6) {
@@ -175,10 +206,10 @@
           }
         }
 
-        const proceeds = round2(absAmount);
+        const proceeds = round2(absAmount * matchFrac);
         const costBasisR = round2(costBasis);
-        const commissionsR = round2(allocatedBuyFee + absFee);
-        const taxR = round2(m.tax);
+        const commissionsR = round2(allocatedBuyFee + absFee * matchFrac);
+        const taxR = round2(m.tax * matchFrac);
         const grossGainR = round2(proceeds - costBasisR);
         const taxableResult = round2(grossGainR - commissionsR);
         const netGainR = round2(grossGainR - commissionsR + taxR);
@@ -188,10 +219,11 @@
           linked_buy_transaction_ids: linkedBuyIds,
           date: m.date,
           year: m.date.slice(0, 4),
+          broker,
           title: m.title,
           isin: m.isin,
           assetClass: m.assetClass || "STOCK",
-          shares: absShares,
+          shares: matchedShares,
           costBasis: costBasisR,
           proceeds,
           commissions: commissionsR,
@@ -205,7 +237,54 @@
       }
     });
 
-    return { ordered, auditTrades };
+    // Replace covered (broker, period) ranges with authoritative Official P&L trades when imported
+    const officialPeriods = officialPnl && Array.isArray(officialPnl.periods) ? officialPnl.periods : [];
+    const officialTradesRaw = officialPnl && Array.isArray(officialPnl.trades) ? officialPnl.trades : [];
+    let finalAuditTrades = auditTrades;
+
+    if (officialPeriods.length > 0 && officialTradesRaw.length > 0) {
+      const isCovered = (broker, date) =>
+        officialPeriods.some((p) => p.broker === broker && date >= p.from && date <= p.to);
+      const titleToIsin = {};
+      allMovements.forEach((m) => {
+        if (m && m.title && m.isin) titleToIsin[String(m.title).trim().toUpperCase()] = m.isin;
+      });
+      const kept = auditTrades.filter((t) => !isCovered(t.broker || "Trade Republic", t.date));
+      const officialMapped = officialTradesRaw
+        .filter((t) => t.date <= endDate)
+        .map((t, idx) => {
+          const net = round2(t.netGain);
+          const isin =
+            (t.isin && /^[A-Z]{2}[A-Z0-9]{10}$/.test(t.isin) ? t.isin : "") ||
+            titleToIsin[String(t.title || "").trim().toUpperCase()] ||
+            t.symbol ||
+            "—";
+          return {
+            transaction_id: `PNL-${String(t.date || "").replace(/-/g, "")}-${String(isin).slice(0, 12)}-${String(idx + 1).padStart(3, "0")}`,
+            linked_buy_transaction_ids: [],
+            date: t.date,
+            year: String(t.date || "").slice(0, 4),
+            broker: t.broker || "Fineco",
+            title: t.title,
+            isin,
+            assetClass: t.assetClass || "STOCK",
+            shares: t.shares || 0,
+            costBasis: round2(t.costBasis || 0),
+            proceeds: round2(t.proceeds || 0),
+            commissions: 0,
+            grossGain: net,
+            taxableResult: net,
+            plusvalenza: net > 0 ? net : 0,
+            minusvalenza: net < 0 ? round2(Math.abs(net)) : 0,
+            taxWithheld: 0,
+            netGain: net,
+            officialPnl: true,
+          };
+        });
+      finalAuditTrades = [...kept, ...officialMapped].sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    return { ordered, auditTrades: finalAuditTrades };
   }
 
   function classifyLossStatus(loss, referenceDate) {
@@ -283,31 +362,116 @@
     const reconciliationEntry = options.reconciliationEntry || {};
     const referenceDate = options.referenceDate || endDate;
 
+    const officialPnl = options.officialPnl || null;
+    const officialTax = options.officialTax || null;
+    const selectedMonths = Array.isArray(options.selectedMonths)
+      ? options.selectedMonths.map((m) => String(m).padStart(2, "0")).filter((m) => /^(0[1-9]|1[0-2])$/.test(m))
+      : [];
+    const monthSet = selectedMonths.length > 0 && selectedMonths.length < 12 ? new Set(selectedMonths) : null;
+    const inPeriod = (d) => d >= startDate && d <= endDate && (!monthSet || monthSet.has(String(d).slice(5, 7)));
+
     // Reference PMC + optional FIFO comparison via existing engine
-    const pmcEngine = TRApp.engine.computeAnalytics(allMovements, { startDate, endDate, method: "PMC" });
-    const fifoEngine = TRApp.engine.computeAnalytics(allMovements, { startDate, endDate, method: "FIFO" });
+    const pmcEngine = TRApp.engine.computeAnalytics(allMovements, { startDate, endDate, method: "PMC", officialPnl, officialTax, selectedMonths });
+    const fifoEngine = TRApp.engine.computeAnalytics(allMovements, { startDate, endDate, method: "FIFO", officialPnl, officialTax, selectedMonths });
 
     // Linked audit trails for PMC (reference) and FIFO (comparison)
-    const pmcAudit = buildLinkedClosedAudit(allMovements, endDate, "PMC");
-    const fifoAudit = buildLinkedClosedAudit(allMovements, endDate, "FIFO");
+    const pmcAudit = buildLinkedClosedAudit(allMovements, endDate, "PMC", officialPnl);
+    const fifoAudit = buildLinkedClosedAudit(allMovements, endDate, "FIFO", officialPnl);
 
-    const periodMovements = pmcAudit.ordered.filter((m) => m.category === "TRADING" && m.date >= startDate && m.date <= endDate);
-    const periodClosedPmc = pmcAudit.auditTrades.filter((t) => t.date >= startDate && t.date <= endDate);
-    const periodClosedFifo = fifoAudit.auditTrades.filter((t) => t.date >= startDate && t.date <= endDate);
+    const periodMovements = pmcAudit.ordered.filter((m) => m.category === "TRADING" && inPeriod(m.date));
+    const periodClosedPmc = pmcAudit.auditTrades.filter((t) => inPeriod(t.date));
+    const periodClosedFifo = fifoAudit.auditTrades.filter((t) => inPeriod(t.date));
 
-    const pmcSummary = summarizeTrading(periodClosedPmc);
-    const fifoSummary = summarizeTrading(periodClosedFifo);
+    const officialPeriods = officialPnl && Array.isArray(officialPnl.periods) ? officialPnl.periods : [];
+    const isPnlCovered = (broker, date) =>
+      officialPeriods.some((p) => p.broker === broker && date >= p.from && date <= p.to);
 
-    // Per-year breakdown across trading movements up to endDate (excludes cash interest)
+    const officialTaxEntriesAll =
+      officialTax && Array.isArray(officialTax.entries) ? officialTax.entries : [];
+    const officialTaxEntriesUpToEnd = officialTaxEntriesAll.filter((e) => e && e.date && e.date <= endDate);
+    const officialTaxEntriesInPeriod = officialTaxEntriesUpToEnd.filter((e) => inPeriod(e.date));
+    const hasOfficialTax = officialTaxEntriesUpToEnd.length > 0;
+    const officialTaxPaidPeriodAbs = round2(
+      officialTaxEntriesInPeriod.reduce((s, e) => s + Math.abs(Number(e.impostaEur) || 0), 0)
+    );
+    const officialTaxRecoveredPeriod = round2(
+      officialTaxEntriesInPeriod.reduce((s, e) => s + Math.abs(Number(e.minusRecuperateEur) || 0), 0)
+    );
+    const officialMinusResidue = hasOfficialTax
+      ? round2(Number(officialTaxEntriesUpToEnd[officialTaxEntriesUpToEnd.length - 1].minusDaRecuperareEur) || 0)
+      : null;
+    const officialLatestDate = hasOfficialTax
+      ? officialTaxEntriesUpToEnd[officialTaxEntriesUpToEnd.length - 1].date
+      : "";
+
+    const periodCoveredCommAbs =
+      officialPeriods.length > 0
+        ? round2(
+            Math.abs(
+              periodMovements
+                .filter((m) => isPnlCovered(m.broker || "Trade Republic", m.date))
+                .reduce((s, m) => s + (Number(m.commission) || 0), 0)
+            )
+          )
+        : 0;
+
+    const enrichSummaryWithOfficial = (base, commAbsExtra, taxPaidAbsExtra) => {
+      const tradingTaxWithheld = round2(base.tradingTaxWithheld - taxPaidAbsExtra);
+      const commissions = round2(base.commissions + commAbsExtra);
+      const grossGain = round2(base.grossGain + commAbsExtra);
+      const netGainTrading = round2(base.netGainTrading - taxPaidAbsExtra);
+      return {
+        ...base,
+        grossGain,
+        commissions,
+        tradingTaxWithheld,
+        tradingTaxWithheldAbs: round2(Math.abs(tradingTaxWithheld)),
+        netGainTrading,
+      };
+    };
+
+    const pmcSummary = enrichSummaryWithOfficial(
+      summarizeTrading(periodClosedPmc),
+      periodCoveredCommAbs,
+      officialTaxPaidPeriodAbs
+    );
+    const fifoSummary = enrichSummaryWithOfficial(
+      summarizeTrading(periodClosedFifo),
+      periodCoveredCommAbs,
+      officialTaxPaidPeriodAbs
+    );
+
+    // Per-year breakdown across trading movements, official P&L & official Zainetto up to endDate
     const yearsSet = new Set();
     pmcAudit.ordered.filter((m) => m.category === "TRADING").forEach((m) => yearsSet.add(m.date.slice(0, 4)));
+    pmcAudit.auditTrades.forEach((t) => { if (t.year) yearsSet.add(t.year); });
+    officialTaxEntriesUpToEnd.forEach((e) => { if (e.date) yearsSet.add(e.date.slice(0, 4)); });
     const years = Array.from(yearsSet).sort().reverse();
 
     const yearlyBreakdown = years.map((yr) => {
       const yTrades = pmcAudit.auditTrades.filter((t) => t.year === yr);
+      const yCoveredCommAbs =
+        officialPeriods.length > 0
+          ? round2(
+              Math.abs(
+                pmcAudit.ordered
+                  .filter(
+                    (m) =>
+                      m.category === "TRADING" &&
+                      m.date.startsWith(yr) &&
+                      isPnlCovered(m.broker || "Trade Republic", m.date)
+                  )
+                  .reduce((s, m) => s + (Number(m.commission) || 0), 0)
+              )
+            )
+          : 0;
+      const yTaxEntries = officialTaxEntriesUpToEnd.filter((e) => e.date.startsWith(yr));
+      const yTaxAbs = round2(yTaxEntries.reduce((s, e) => s + Math.abs(Number(e.impostaEur) || 0), 0));
+      const yResidue = yTaxEntries.length > 0 ? round2(Number(yTaxEntries[yTaxEntries.length - 1].minusDaRecuperareEur) || 0) : null;
       return {
         year: yr,
-        ...summarizeTrading(yTrades),
+        ...enrichSummaryWithOfficial(summarizeTrading(yTrades), yCoveredCommAbs, yTaxAbs),
+        officialMinusResidue: yResidue,
       };
     });
 
@@ -333,7 +497,9 @@
     );
     const totalAvailableMinus = round2(activePriorLossesTotal + pmcSummary.minusvalenze);
     const offsettableAmount = round2(Math.min(totalAvailableMinus, stockPlusvalenze));
-    const remainingBackpack = round2(Math.max(0, totalAvailableMinus - offsettableAmount));
+    const remainingBackpack = hasOfficialTax
+      ? round2((officialMinusResidue || 0) + activePriorLossesTotal)
+      : round2(Math.max(0, totalAvailableMinus - offsettableAmount));
 
     // Reconciliation against official PDF totals (trading only)
     const rec = {
@@ -375,6 +541,11 @@
         etfPlusvalenze,
         offsettableAmount,
         remainingBackpack,
+        hasOfficialTax,
+        officialMinusResidue,
+        officialRecoveredPeriod: officialTaxRecoveredPeriod,
+        officialTaxPaidAbs: officialTaxPaidPeriodAbs,
+        officialLatestDate,
       },
       reconciliation: {
         ...rec,
@@ -469,6 +640,7 @@
     savePriorLosses,
     loadReconciliationMap,
     saveReconciliationEntry,
+    renameBrokerInReconciliation,
     computeTaxSummary,
     exportAuditCSV,
     exportAuditJSON,
