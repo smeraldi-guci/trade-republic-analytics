@@ -623,7 +623,7 @@
   }
 
   /* 3. Grouped Bar Chart — Monthly (or auto-Quarterly for multi-year) Net Profit vs Fees + Taxes */
-  function renderMonthlyBarChart(container, data, i18n) {
+  function renderMonthlyBarChart(container, data, i18n, opts = {}) {
     container.innerHTML = "";
     if (!data || data.length === 0) {
       renderEmpty(container, i18n.t("noClosedTrades"));
@@ -821,6 +821,9 @@
         hoverBg.setAttribute("opacity", "0");
         tip.classList.remove("visible");
       });
+      if (typeof opts.onSelect === "function") {
+        hit.addEventListener("click", () => opts.onSelect(d));
+      }
       svg.appendChild(hit);
     });
 
@@ -841,7 +844,7 @@
   }
 
   /* 4. Waterfall Bridge Chart — Gross -> Commissions -> Taxes -> Net */
-  function renderWaterfallChart(container, wf, i18n) {
+  function renderWaterfallChart(container, wf, i18n, opts = {}) {
     container.innerHTML = "";
     if (!wf || (wf.gross === 0 && wf.commissions === 0 && wf.taxes === 0 && wf.net === 0)) {
       renderEmpty(container, i18n.t("noClosedTrades"));
@@ -858,10 +861,10 @@
     const afterTax = afterComm + wf.taxes; // equals wf.net
 
     const bars = [
-      { label: i18n.t("grossGainLabel"), start: 0, end: wf.gross, value: wf.gross, color: wf.gross >= 0 ? "#1a72e7" : "#da4437" },
-      { label: i18n.t("commissionsLabel"), start: wf.gross, end: afterComm, value: wf.commissions, color: "#d97706" },
-      { label: i18n.t("taxesLabel"), start: afterComm, end: afterTax, value: wf.taxes, color: wf.taxes <= 0 ? "#d97706" : "#0e9d58" },
-      { label: i18n.t("netGainLabel"), start: 0, end: wf.net, value: wf.net, color: wf.net >= 0 ? "#0e9d58" : "#dc2626", isTotal: true },
+      { key: "gross", label: i18n.t("grossGainLabel"), start: 0, end: wf.gross, value: wf.gross, color: wf.gross >= 0 ? "#1a72e7" : "#da4437" },
+      { key: "commissions", label: i18n.t("commissionsLabel"), start: wf.gross, end: afterComm, value: wf.commissions, color: "#d97706" },
+      { key: "taxes", label: i18n.t("taxesLabel"), start: afterComm, end: afterTax, value: wf.taxes, color: wf.taxes <= 0 ? "#d97706" : "#0e9d58" },
+      { key: "net", label: i18n.t("netGainLabel"), start: 0, end: wf.net, value: wf.net, color: wf.net >= 0 ? "#0e9d58" : "#dc2626", isTotal: true },
     ];
 
     const allPoints = [0, wf.gross, afterComm, afterTax, wf.net];
@@ -949,6 +952,9 @@
         positionTooltip(container, tip, e.clientX, e.clientY);
       });
       rect.addEventListener("mouseleave", () => tip.classList.remove("visible"));
+      if (typeof opts.onSelect === "function") {
+        rect.addEventListener("click", () => opts.onSelect(b.key, b));
+      }
     });
 
     // Legend
@@ -969,7 +975,7 @@
   }
 
   /* 5. Donut Chart — Portfolio Allocation */
-  function renderDonutChart(container, slices, i18n) {
+  function renderDonutChart(container, slices, i18n, opts = {}) {
     container.innerHTML = "";
     const total = (slices || []).reduce((s, x) => s + x.value, 0);
     if (!slices || slices.length === 0 || total <= 0) {
@@ -1025,6 +1031,9 @@
         circle.setAttribute("stroke-width", strokeW);
         tip.classList.remove("visible");
       });
+      if (typeof opts.onSelect === "function") {
+        circle.addEventListener("click", () => opts.onSelect(sl));
+      }
       svg.appendChild(circle);
       offset += segLen;
     });
@@ -1046,6 +1055,10 @@
       const secSub = lang === "en" ? sl.sectorNameEn : sl.sectorNameIt;
       const row = document.createElement("div");
       row.className = "donut-legend-item";
+      if (typeof opts.onSelect === "function") {
+        row.style.cursor = "pointer";
+        row.addEventListener("click", () => opts.onSelect(sl));
+      }
       row.innerHTML = `
         <div class="donut-legend-left">
           <span class="donut-swatch" style="background:${sl.color}"></span>
@@ -1068,7 +1081,7 @@
   }
 
   /* 5b. Sector Allocation Percentage Bar Chart */
-  function renderSectorBarChart(container, sectors, i18n) {
+  function renderSectorBarChart(container, sectors, i18n, opts = {}) {
     container.innerHTML = "";
     if (!sectors || sectors.length === 0) {
       renderEmpty(container, i18n.t("noOpenPositions"));
@@ -1126,6 +1139,10 @@
       item.addEventListener("mouseleave", () => {
         tip.classList.remove("visible");
       });
+      if (typeof opts.onSelect === "function") {
+        item.style.cursor = "pointer";
+        item.addEventListener("click", () => opts.onSelect(sec));
+      }
 
       list.appendChild(item);
     });
@@ -1134,7 +1151,7 @@
   }
 
   /* 6. Horizontal Bar Chart — Net Profit by ISIN / Asset (€) */
-  function renderIsinBarChart(container, isinRows, i18n) {
+  function renderIsinBarChart(container, isinRows, i18n, opts = {}) {
     container.innerHTML = "";
     if (!isinRows || isinRows.length === 0) {
       renderEmpty(container, i18n.t("noClosedTrades"));
@@ -1212,13 +1229,16 @@
         positionTooltip(container, tip, e.clientX, e.clientY);
       });
       bar.addEventListener("mouseleave", () => tip.classList.remove("visible"));
+      if (typeof opts.onSelect === "function") {
+        bar.addEventListener("click", () => opts.onSelect(r));
+      }
     });
 
     container.appendChild(svg);
   }
 
   /* 7. Chronological Bar Chart — Single Closed Trade Net P&L + Expectancy Line */
-  function renderTradePlBarChart(container, closedTrades, i18n) {
+  function renderTradePlBarChart(container, closedTrades, i18n, opts = {}) {
     container.innerHTML = "";
     if (!closedTrades || closedTrades.length === 0) {
       renderEmpty(container, i18n.t("noClosedTrades"));
@@ -1303,6 +1323,9 @@
         positionTooltip(container, tip, e.clientX, e.clientY);
       });
       bar.addEventListener("mouseleave", () => tip.classList.remove("visible"));
+      if (typeof opts.onSelect === "function") {
+        bar.addEventListener("click", () => opts.onSelect(tr));
+      }
     });
 
     // Expectancy dashed reference line

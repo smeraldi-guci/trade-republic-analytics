@@ -128,7 +128,9 @@
     dpViewMonth: new Date().getMonth(),
     method: localStorage.getItem(STORAGE_KEYS.method) || "PMC",
     activeTab: "dashboard",
+    navBackStack: [],
     allocMode: "asset", // "asset" (sector-color-coded holdings) | "class" (Stocks vs ETF)
+    histAllocMode: "invested", // "invested" (sum of BUY volume in period) | "yearEnd" (open snapshot at endDate)
     customPrices: {},
     searchIsin: "",
     searchClosed: "",
@@ -1729,6 +1731,13 @@
     el.classList.remove("hidden");
   }
 
+  function getBrokerScopeLabel() {
+    if (!state.selectedBrokers || state.selectedBrokers.length === 0) {
+      return TRApp.i18n ? TRApp.i18n.t("bankFilterAll") : "Tutte";
+    }
+    return state.selectedBrokers.join(", ");
+  }
+
   /* TAB 1: Dashboard (Customizable Drag-and-Drop KPI & Chart Zones) */
   function renderDashboard(a, activeMovements, isHistoricalPeriod = false) {
     const i18n = TRApp.i18n;
@@ -1953,6 +1962,11 @@
 
     // Render Zone 1: KPIs
     const kpiZone = $("dashboardKpiZone");
+    const ddApi = TRApp.drilldown;
+    const drillOpts = {
+      brokerLabel: getBrokerScopeLabel(),
+    };
+    const brokerMovesAll = activeMovements || getFilteredMovements();
     if (visibleKpiIds.length === 0) {
       kpiZone.innerHTML = `<div class="zone-empty-placeholder">${lang === "en" ? "No KPI cards selected. Click «+ Add KPI» above." : "Nessun riquadro KPI attivo. Clicca «+ Aggiungi KPI» qui sopra."}</div>`;
     } else {
@@ -1961,10 +1975,16 @@
           const c = kpiDataMap[id];
           if (!c) return "";
           const editBar = dl.buildEditControlsHtml("kpi", id, idx, visibleKpiIds.length);
-          const cardCls = c.primary ? "kpi-card" : "kpi-card kpi-card-secondary";
+          const isDrill = Boolean(ddApi && ddApi.isKpiDrillable(id));
+          const cardCls = `${c.primary ? "kpi-card" : "kpi-card kpi-card-secondary"}${isDrill ? " kpi-drillable" : ""}`;
+          const cueHtml = isDrill
+            ? `<span class="kpi-drill-cue" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></span>`
+            : "";
+          const titleAttr = isDrill && !editMode ? ` title="${escapeHtml(t("kpiDrillHint"))}"` : "";
           return `
-          <div class="${cardCls}" data-card-id="${id}" style="--accent:${c.accent}">
+          <div class="${cardCls}" data-card-id="${id}" style="--accent:${c.accent}"${titleAttr}>
             ${editBar}
+            ${cueHtml}
             <div class="kpi-label">${escapeHtml(c.label)}</div>
             <div class="kpi-value ${c.valCls || ""}">${escapeHtml(c.value)}</div>
             <div class="kpi-sub">${escapeHtml(c.sub)}</div>
@@ -1973,11 +1993,19 @@
         .join("");
     }
     dl.attachZoneDnD(kpiZone, "kpi");
+    kpiZone.onclick = (e) => {
+      if (dl.isEditMode() || !ddApi) return;
+      if (e.target.closest("button, a, input")) return;
+      const card = e.target.closest(".kpi-card.kpi-drillable");
+      if (!card) return;
+      const kpiId = card.getAttribute("data-card-id");
+      ddApi.openForKpi(kpiId, a, brokerMovesAll, drillOpts);
+    };
 
-    // Filter out ETF-only widgets and current open-portfolio charts when viewing past closed years
+    // Filter out ETF-only widgets and current-only widgets when viewing past closed years (keep allocation & sectorAllocation reconstructed!)
     const visibleChartIds = layout.charts.filter((id) => {
       if (editMode) return true;
-      if (isHistoricalPeriod && (id === "allocation" || id === "sectorAllocation" || id === "etfQuote" || id === "openTop")) return false;
+      if (isHistoricalPeriod && (id === "etfQuote" || id === "openTop")) return false;
       if (id === "etfQuote" && !flags.hasEtf) return false;
       return true;
     });
@@ -1998,22 +2026,56 @@
       },
       monthlyBar: { title: t("chartMonthlyTitle"), sub: t("chartMonthlySub"), boxCls: "chart-box" },
       waterfall: { title: t("chartWaterfallTitle"), sub: t("chartWaterfallSub"), boxCls: "chart-box" },
-      allocation: {
-        title: t("chartAllocationTitle"),
-        sub: t("chartAllocationSub"),
-        boxCls: "chart-box chart-box-donut",
-        extraHeader: flags.hasEtf
-          ? `<div class="seg-group">
-              <button type="button" class="seg-btn ${state.allocMode === "asset" ? "active" : ""}" data-alloc="asset">${escapeHtml(t("allocByAsset"))}</button>
-              <button type="button" class="seg-btn ${state.allocMode === "class" ? "active" : ""}" data-alloc="class">${escapeHtml(t("allocByClass"))}</button>
-            </div>`
-          : "",
-      },
-      sectorAllocation: {
-        title: t("chartSectorTitle"),
-        sub: t("chartSectorSub"),
-        boxCls: "chart-box chart-box-sector",
-      },
+      allocation: (() => {
+        if (isHistoricalPeriod) {
+          const histYr = state.startDate && state.endDate && state.startDate.slice(0, 4) === state.endDate.slice(0, 4)
+            ? state.startDate.slice(0, 4)
+            : `${i18n.formatDate(state.startDate)}–${i18n.formatDate(state.endDate)}`;
+          const isInvMode = state.histAllocMode !== "yearEnd";
+          return {
+            title: isInvMode
+              ? t("chartAllocHistInvestedTitle", { period: histYr })
+              : t("chartAllocHistYearEndTitle", { date: i18n.formatDate(a.endDate) }),
+            sub: isInvMode ? t("chartAllocHistInvestedSub") : t("chartAllocHistYearEndSub"),
+            boxCls: "chart-box chart-box-donut",
+            extraHeader: `<div class="seg-group">
+              <button type="button" class="seg-btn ${isInvMode ? "active" : ""}" data-hist-alloc="invested">${escapeHtml(t("histAllocInvested"))}</button>
+              <button type="button" class="seg-btn ${!isInvMode ? "active" : ""}" data-hist-alloc="yearEnd">${escapeHtml(t("histAllocYearEnd"))}</button>
+            </div>`,
+          };
+        }
+        return {
+          title: t("chartAllocationTitle"),
+          sub: t("chartAllocationSub"),
+          boxCls: "chart-box chart-box-donut",
+          extraHeader: flags.hasEtf
+            ? `<div class="seg-group">
+                <button type="button" class="seg-btn ${state.allocMode === "asset" ? "active" : ""}" data-alloc="asset">${escapeHtml(t("allocByAsset"))}</button>
+                <button type="button" class="seg-btn ${state.allocMode === "class" ? "active" : ""}" data-alloc="class">${escapeHtml(t("allocByClass"))}</button>
+              </div>`
+            : "",
+        };
+      })(),
+      sectorAllocation: (() => {
+        if (isHistoricalPeriod) {
+          const histYr = state.startDate && state.endDate && state.startDate.slice(0, 4) === state.endDate.slice(0, 4)
+            ? state.startDate.slice(0, 4)
+            : `${i18n.formatDate(state.startDate)}–${i18n.formatDate(state.endDate)}`;
+          const isInvMode = state.histAllocMode !== "yearEnd";
+          return {
+            title: isInvMode
+              ? t("chartSectorHistInvestedTitle", { period: histYr })
+              : t("chartSectorHistYearEndTitle", { date: i18n.formatDate(a.endDate) }),
+            sub: isInvMode ? t("chartSectorHistInvestedSub") : t("chartSectorHistYearEndSub"),
+            boxCls: "chart-box chart-box-sector",
+          };
+        }
+        return {
+          title: t("chartSectorTitle"),
+          sub: t("chartSectorSub"),
+          boxCls: "chart-box chart-box-sector",
+        };
+      })(),
       etfQuote: {
         title: t("etfPriceWidgetTitle"),
         sub: t("etfPriceWidgetSub"),
@@ -2062,13 +2124,64 @@
       if (!el) return;
       if (id === "equity") TRApp.charts.renderEquityCurveChart(el, a.charts.equityCurve, i18n);
       else if (id === "returnLine") TRApp.charts.renderReturnLineChart(el, a.charts.returnTimeline, i18n, { showEtf: showEtfReturn });
-      else if (id === "monthlyBar") TRApp.charts.renderMonthlyBarChart(el, a.charts.monthlyBars, i18n);
-      else if (id === "waterfall") TRApp.charts.renderWaterfallChart(el, a.charts.waterfall, i18n);
-      else if (id === "allocation") {
-        const allocSlices = flags.hasEtf && state.allocMode === "class" ? a.charts.allocationByClass : a.charts.allocationByAsset;
-        TRApp.charts.renderDonutChart(el, allocSlices, i18n);
+      else if (id === "monthlyBar") {
+        TRApp.charts.renderMonthlyBarChart(el, a.charts.monthlyBars, i18n, {
+          onSelect: (mRow) => {
+            if (!dl.isEditMode() && ddApi) ddApi.openForMonth(mRow, a, brokerMovesAll, drillOpts);
+          },
+        });
+      } else if (id === "waterfall") {
+        TRApp.charts.renderWaterfallChart(el, a.charts.waterfall, i18n, {
+          onSelect: (stepKey) => {
+            if (!dl.isEditMode() && ddApi) ddApi.openForWaterfall(stepKey, a, brokerMovesAll, drillOpts);
+          },
+        });
+      } else if (id === "allocation") {
+        if (isHistoricalPeriod && state.histAllocMode !== "yearEnd") {
+          const rawHist = (a.charts.investedAllocationByAsset || []).map((sl) => ({
+            ...sl,
+            label: lang === "en" && sl.labelEn ? sl.labelEn : sl.label,
+          }));
+          TRApp.charts.renderDonutChart(el, rawHist, i18n, {
+            onSelect: (sl) => {
+              if (dl.isEditMode() || !ddApi) return;
+              if (sl.isOtherBucket) {
+                ddApi.openForOtherAssets(sl, a, brokerMovesAll, drillOpts);
+              } else {
+                ddApi.openForAsset(sl.isin, sl.label, a, brokerMovesAll, { ...drillOpts, preferAllHistory: false });
+              }
+            },
+          });
+        } else {
+          const isClassMode = !isHistoricalPeriod && flags.hasEtf && state.allocMode === "class";
+          const allocSlices = isClassMode ? a.charts.allocationByClass : a.charts.allocationByAsset;
+          TRApp.charts.renderDonutChart(el, allocSlices, i18n, {
+            onSelect: (sl) => {
+              if (dl.isEditMode() || !ddApi) return;
+              if (isClassMode || sl.labelKey) {
+                ddApi.openForAssetClass(sl.labelKey || sl.label, a, brokerMovesAll, drillOpts);
+              } else {
+                ddApi.openForAsset(sl.isin, sl.label, a, brokerMovesAll, {
+                  ...drillOpts,
+                  preferAllHistory: !isHistoricalPeriod,
+                });
+              }
+            },
+          });
+        }
       } else if (id === "sectorAllocation") {
-        TRApp.charts.renderSectorBarChart(el, a.charts.allocationBySector, i18n);
+        const useHistInvested = isHistoricalPeriod && state.histAllocMode !== "yearEnd";
+        const secData = useHistInvested ? a.charts.investedAllocationBySector : a.charts.allocationBySector;
+        TRApp.charts.renderSectorBarChart(el, secData, i18n, {
+          onSelect: (sec) => {
+            if (!dl.isEditMode() && ddApi) {
+              ddApi.openForSector(sec, a, brokerMovesAll, {
+                ...drillOpts,
+                historicalInvestedMode: useHistInvested,
+              });
+            }
+          },
+        });
       } else if (id === "etfQuote") {
         const etfs = a.openPositions.filter((pos) => pos.assetClass === "FUND");
         const qt = TRApp.quoteTracker;
@@ -2092,7 +2205,7 @@
                 <div class="etf-item-top">
                   <div>
                     <div class="etf-item-name">${escapeHtml(etf.title)}</div>
-                    <div class="etf-item-isin">${escapeHtml(etf.isin)} · ${i18n.formatNumber(etf.shares, 4)} ${t("colShares").toLowerCase()}</div>
+                    <div class="etf-item-isin">${escapeHtml(etf.isin)} · ${i18n.formatNumber(etf.shares, 2)} ${t("colShares").toLowerCase()}</div>
                   </div>
                   <span class="badge ${badgeClass}">${i18n.formatPct(etf.unrealizedPct, 2, true)}</span>
                 </div>
@@ -2112,9 +2225,17 @@
               .join("");
         }
       } else if (id === "isinBar") {
-        TRApp.charts.renderIsinBarChart(el, a.isinSummary, i18n);
+        TRApp.charts.renderIsinBarChart(el, a.isinSummary, i18n, {
+          onSelect: (r) => {
+            if (!dl.isEditMode() && ddApi) ddApi.openForAsset(r.isin, r.title, a, brokerMovesAll, { ...drillOpts, preferAllHistory: false });
+          },
+        });
       } else if (id === "tradePl") {
-        TRApp.charts.renderTradePlBarChart(el, a.closedInPeriod, i18n);
+        TRApp.charts.renderTradePlBarChart(el, a.closedInPeriod, i18n, {
+          onSelect: (tr) => {
+            if (!dl.isEditMode() && ddApi) ddApi.openForTrade(tr, a, brokerMovesAll, drillOpts);
+          },
+        });
       } else if (id === "capitalArea") {
         TRApp.charts.renderCapitalAreaChart(el, a.charts.capitalTimeline, i18n, { showEtf: showEtfCapital });
       } else if (id === "openTop") {
@@ -2377,7 +2498,7 @@
               <td class="mono">${escapeHtml(p.isin)}</td>
               <td><strong>${escapeHtml(p.title)}</strong>${getAllBrokers().length > 1 ? `<div style="margin-top:3px">${brokerBadgeHtml(p.broker)}</div>` : ""}</td>
               <td><span class="badge ${badgeCls}">${p.assetClass === "FUND" ? "ETF" : "STOCK"}</span></td>
-              <td class="num">${i18n.formatNumber(p.shares, 4)}</td>
+              <td class="num">${i18n.formatNumber(p.shares, 2)}</td>
               <td class="num">${i18n.formatCurrency(p.pmc)}</td>
               <td class="num">${i18n.formatCurrency(p.invested)}</td>
               <td class="num">
@@ -2613,10 +2734,10 @@
           .map((r) => {
             const cls = clsNet(r.netGain);
             return `<tr>
-              <td class="mono">${escapeHtml(r.date)}</td>
+              <td class="mono">${escapeHtml(i18n.formatDate(r.date))}</td>
               <td><strong>${escapeHtml(r.title)}</strong>${getAllBrokers().length > 1 ? ` ${brokerBadgeHtml(r.broker)}` : ""}${r.officialPnl ? ` <span class="badge badge-success">${escapeHtml(t("officialPnlBadge"))}</span>` : ""}</td>
               <td class="mono">${escapeHtml(r.isin)}</td>
-              <td class="num">${i18n.formatNumber(r.shares, 6)}</td>
+              <td class="num">${i18n.formatNumber(r.shares, 2)}</td>
               <td class="num">${i18n.formatCurrency(r.costBasis)}</td>
               <td class="num">${i18n.formatCurrency(r.proceeds)}</td>
               <td class="num ${clsCost(r.commissions)}">${i18n.formatCurrency(r.commissions)}</td>
@@ -2630,10 +2751,10 @@
         ${unmatchedRows
           .map(
             (u) => `<tr class="row-unmatched">
-              <td class="mono">${escapeHtml(u.date)}</td>
+              <td class="mono">${escapeHtml(i18n.formatDate(u.date))}</td>
               <td><strong>${escapeHtml(u.title)}</strong>${getAllBrokers().length > 1 ? ` ${brokerBadgeHtml(u.broker)}` : ""} <span class="badge badge-amber">${escapeHtml(t("unmatchedSellBadge"))}</span></td>
               <td class="mono">${escapeHtml(u.isin)}</td>
-              <td class="num">${i18n.formatNumber(u.shares, 6)}</td>
+              <td class="num">${i18n.formatNumber(u.shares, 2)}</td>
               <td class="num text-zero">—</td>
               <td class="num">${i18n.formatCurrency(u.proceeds)}</td>
               <td class="num ${clsCost(u.commissions)}">${i18n.formatCurrency(u.commissions)}</td>
@@ -2688,22 +2809,7 @@
 
     $("ledgerCountLabel").textContent = t("movementsCount", { n: rows.length });
 
-    const typeBadge = (type) => {
-      if (type === "BUY") return `<span class="badge badge-demo">BUY</span>`;
-      if (type === "SELL") return `<span class="badge badge-success">SELL</span>`;
-      if (type === "CONVERSION_IN") return `<span class="badge badge-purple">CONV +</span>`;
-      if (type === "CONVERSION_OUT") return `<span class="badge badge-amber">CONV −</span>`;
-      if (type === "INTEREST_PAYMENT") return `<span class="badge badge-purple">INTEREST</span>`;
-      if (type === "DIVIDEND") return `<span class="badge badge-success">DIVIDEND</span>`;
-      if (type === "DIVIDEND_TAX") return `<span class="badge badge-amber">RIT. DIV.</span>`;
-      if (type === "TOBIN_TAX") return `<span class="badge badge-amber">TOBIN TAX</span>`;
-      if (type === "STAMP_DUTY_DOSSIER") return `<span class="badge badge-amber">BOLLO TITOLI</span>`;
-      if (type === "STAMP_DUTY_CASH") return `<span class="badge badge-amber">BOLLO CONTO</span>`;
-      if (type === "ACCOUNT_FEE") return `<span class="badge badge-neutral">CANONE</span>`;
-      if (type === "TRANSFER_INBOUND") return `<span class="badge badge-success">DEPOSIT</span>`;
-      if (type === "TRANSFER_OUTBOUND") return `<span class="badge badge-danger">WITHDRAWAL</span>`;
-      return `<span class="badge badge-neutral">${escapeHtml(type)}</span>`;
-    };
+    const typeBadge = (type) => TRApp.i18n.renderTypeBadge(type);
 
     const th = (key, label, isNum = true) => {
       const arrow = col === key ? (dir === "asc" ? " ▲" : " ▼") : "";
@@ -2732,14 +2838,14 @@
         ${rows
           .map(
             (m) => `<tr>
-              <td class="mono">${escapeHtml(m.date)}</td>
+              <td class="mono">${escapeHtml(i18n.formatDate(m.date))}</td>
               <td>${brokerBadgeHtml(m.broker)}</td>
               <td><span class="badge badge-neutral">${escapeHtml(m.category)}</span></td>
               <td>${typeBadge(m.type)}</td>
               <td>${escapeHtml(m.assetClass || "—")}</td>
               <td><strong>${escapeHtml(m.title)}</strong></td>
               <td class="mono">${escapeHtml(m.isin || "—")}</td>
-              <td class="num">${m.shares ? i18n.formatNumber(m.shares, 4) : "—"}</td>
+              <td class="num">${m.shares ? i18n.formatNumber(m.shares, 2) : "—"}</td>
               <td class="num">${m.price ? i18n.formatNumber(m.price, 4) : "—"}</td>
               <td class="num ${m.type === "INTEREST_PAYMENT" || m.type === "DIVIDEND" ? clsPassive(m.amount) : ""}">${i18n.formatCurrency(m.amount)}</td>
               <td class="num ${clsCost(m.commission)}">${i18n.formatCurrency(m.commission)}</td>
@@ -2990,12 +3096,12 @@
         ${sample
           .map(
             (m) => `<tr>
-              <td class="mono">${escapeHtml(m.date)}</td>
+              <td class="mono">${escapeHtml(i18n.formatDate(m.date))}</td>
               <td>${brokerBadgeHtml(m.broker)}</td>
-              <td>${escapeHtml(m.type)}</td>
+              <td>${i18n.renderTypeBadge(m.type)}</td>
               <td>${escapeHtml(m.title)}</td>
               <td class="mono">${escapeHtml(m.isin || "—")}</td>
-              <td class="num">${m.shares ? i18n.formatNumber(m.shares, 4) : "—"}</td>
+              <td class="num">${m.shares ? i18n.formatNumber(m.shares, 2) : "—"}</td>
               <td class="num">${i18n.formatCurrency(m.amount)}</td>
               <td class="num">${i18n.formatCurrency(m.commission)}</td>
               <td class="num">${i18n.formatCurrency(m.tax)}</td>
@@ -3039,7 +3145,7 @@
         ${sample
           .map(
             (m) => `<tr>
-              <td class="mono">${escapeHtml(m.date)}</td>
+              <td class="mono">${escapeHtml(i18n.formatDate(m.date))}</td>
               <td>${brokerBadgeHtml(m.broker)}</td>
               <td>${escapeHtml(m.title)}</td>
               <td class="mono">${escapeHtml(m.symbol || "—")}</td>
@@ -3456,24 +3562,86 @@
       });
     }
 
+    function getTabDisplayName(tabId) {
+      const t = TRApp.i18n.t;
+      const map = {
+        dashboard: t("tabDashboard"),
+        portfolio: t("tabPortfolioShort"),
+        period: t("tabPeriod"),
+        isin: t("tabIsin"),
+        closed: t("tabClosed"),
+        ledger: t("tabLedger"),
+        tax: t("tabTax"),
+        coach: t("tabCoach"),
+        market: t("tabMarket"),
+      };
+      return map[tabId] || tabId;
+    }
+
+    function renderNavBackBar() {
+      const bar = $("navBackBar");
+      const lbl = $("navBackLabel");
+      const ctx = $("navBackContext");
+      if (!bar || !lbl) return;
+      const top = state.navBackStack[state.navBackStack.length - 1];
+      if (!top || top.targetTab !== state.activeTab) {
+        bar.classList.add("hidden");
+        return;
+      }
+      const pageName = getTabDisplayName(top.fromTab);
+      lbl.textContent = TRApp.i18n.t("navBackTo", { page: pageName });
+      if (ctx) {
+        if (top.filterDesc) {
+          ctx.textContent = TRApp.i18n.t("navFilterActive", { val: top.filterDesc });
+          ctx.classList.remove("hidden");
+        } else {
+          ctx.classList.add("hidden");
+        }
+      }
+      bar.classList.remove("hidden");
+    }
+
+    function activateTab(target, { preserveBackStack = false } = {}) {
+      if (!target) return;
+      if (!preserveBackStack) state.navBackStack = [];
+      state.activeTab = target;
+      document.querySelectorAll(".tab[data-tab]").forEach((b) => {
+        const active = b.getAttribute("data-tab") === target;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll(".tab-panel").forEach((p) => {
+        p.classList.toggle("active", p.id === `tab-${target}`);
+      });
+      updateNavReportsTriggerLabel();
+      closeNavReportsMenu();
+      renderNavBackBar();
+      if (TRApp.extensionsUI && TRApp.extensionsUI.onTabActivated) {
+        TRApp.extensionsUI.onTabActivated(target);
+      }
+    }
+
+    function navigateWithBack(targetTab, { filterDesc = "", onReturn = null } = {}) {
+      const fromTab = state.activeTab || "dashboard";
+      state.navBackStack.push({ fromTab, targetTab, filterDesc, onReturn });
+      activateTab(targetTab, { preserveBackStack: true });
+    }
+
+    const btnNavBack = $("btnNavBack");
+    if (btnNavBack) {
+      btnNavBack.addEventListener("click", () => {
+        const entry = state.navBackStack.pop();
+        if (!entry) return;
+        if (typeof entry.onReturn === "function") entry.onReturn();
+        activateTab(entry.fromTab, { preserveBackStack: state.navBackStack.length > 0 });
+        renderAll();
+      });
+    }
+
     document.querySelectorAll(".tab[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const target = btn.getAttribute("data-tab");
-        if (!target) return;
-        state.activeTab = target;
-        document.querySelectorAll(".tab[data-tab]").forEach((b) => {
-          const active = b.getAttribute("data-tab") === target;
-          b.classList.toggle("active", active);
-          b.setAttribute("aria-selected", active ? "true" : "false");
-        });
-        document.querySelectorAll(".tab-panel").forEach((p) => {
-          p.classList.toggle("active", p.id === `tab-${target}`);
-        });
-        updateNavReportsTriggerLabel();
-        closeNavReportsMenu();
-        if (TRApp.extensionsUI && TRApp.extensionsUI.onTabActivated) {
-          TRApp.extensionsUI.onTabActivated(target);
-        }
+        activateTab(target, { preserveBackStack: false });
       });
     });
 
@@ -3802,12 +3970,19 @@
       });
     });
 
-    // Allocation toggle (delegated so it keeps working after card re-ordering)
+    // Allocation toggles (delegated so they keep working after card re-ordering)
     document.addEventListener("click", (e) => {
       const allocBtn = e.target.closest("[data-alloc]");
-      if (!allocBtn) return;
-      state.allocMode = allocBtn.getAttribute("data-alloc");
-      renderAll();
+      if (allocBtn) {
+        state.allocMode = allocBtn.getAttribute("data-alloc");
+        renderAll();
+        return;
+      }
+      const histBtn = e.target.closest("[data-hist-alloc]");
+      if (histBtn) {
+        state.histAllocMode = histBtn.getAttribute("data-hist-alloc");
+        renderAll();
+      }
     });
 
     // Color Legend popover
@@ -4215,8 +4390,7 @@
       const gotoTax = e.target.closest(".js-comp-goto-tax");
       if (gotoTax) {
         closeCompletenessModal();
-        const taxTab = document.querySelector('.tab[data-tab="tax"]');
-        if (taxTab) taxTab.click();
+        navigateWithBack("tax", { filterDesc: TRApp.i18n.t("compTitle") });
         return;
       }
 
@@ -4335,10 +4509,25 @@
 
       const isinRow = e.target.closest(".js-isin-row");
       if (isinRow) {
-        const isin = isinRow.getAttribute("data-isin");
+        const isin = isinRow.getAttribute("data-isin") || "";
+        const titleCell = isinRow.querySelector("strong");
+        const titleTxt = titleCell ? titleCell.textContent.trim() : isin;
+        const prevSearch = state.searchClosed;
+        const prevOutcome = state.closedOutcome;
         state.searchClosed = isin;
+        state.closedOutcome = "all";
         $("searchClosed").value = isin;
-        document.querySelector('.tab[data-tab="closed"]').click();
+        const outcomeBtns = document.querySelectorAll("#closedOutcomeFilter .seg-btn");
+        outcomeBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-outcome") === "all"));
+        navigateWithBack("closed", {
+          filterDesc: isin && titleTxt !== isin ? `${titleTxt} (${isin})` : titleTxt,
+          onReturn: () => {
+            state.searchClosed = prevSearch;
+            state.closedOutcome = prevOutcome;
+            if ($("searchClosed")) $("searchClosed").value = prevSearch;
+            outcomeBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-outcome") === prevOutcome));
+          },
+        });
         renderAll();
         return;
       }

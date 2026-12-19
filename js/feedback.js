@@ -7,7 +7,7 @@
     email: "tr_analytics_feedback_email_v1",
   };
 
-  const APP_VERSION = "1.1.0";
+  const APP_VERSION = "1.2.0";
   const recentErrors = [];
 
   // Lightweight runtime error capture for opt-in technical diagnostics (never touches financial data)

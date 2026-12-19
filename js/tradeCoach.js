@@ -1,4 +1,4 @@
-/* Trade Republic Analytics — Module 2: Suggerimenti (Trade Coach & Costi) */
+/* Vantage — Module 2: Analisi Operatività (Performance, Forza/Debolezza, Costi & Disciplina) */
 (function (global) {
   const TRApp = (global.TRApp = global.TRApp || {});
 
@@ -279,6 +279,12 @@
     const avgLossEur = losses.length > 0 ? round2(losses.reduce((s, t) => s + t.netGain, 0) / losses.length) : 0;
     const avgWinPct = wins.length > 0 ? wins.reduce((s, t) => s + t.netReturnPct, 0) / wins.length : 0;
     const avgLossPct = losses.length > 0 ? losses.reduce((s, t) => s + t.netReturnPct, 0) / losses.length : 0;
+    const totalWinsEur = round2(wins.reduce((s, t) => s + t.netGain, 0));
+    const totalLossesAbsEur = round2(Math.abs(losses.reduce((s, t) => s + t.netGain, 0)));
+    const profitFactor =
+      totalLossesAbsEur > 0.005 ? round2(totalWinsEur / totalLossesAbsEur) : totalWinsEur > 0.005 ? 99 : 0;
+    const payoffRatio =
+      Math.abs(avgLossEur) > 0.005 ? round2(avgWinEur / Math.abs(avgLossEur)) : avgWinEur > 0.005 ? 99 : 0;
 
     const expectancyNetEur = closed.length > 0 ? round2(p.netGainTrading / closed.length) : 0;
     const lossRatePct = closed.length > 0 ? losses.length / closed.length : 0;
@@ -290,12 +296,276 @@
         ? Math.round((holdingRows.reduce((s, h) => s + h.holdingDays, 0) / holdingRows.length) * 10) / 10
         : 0;
 
+    // Match holding days with closed trades to compare Winners vs Losers holding duration
+    const holdingQueueByKey = {};
+    holdingRows.forEach((h) => {
+      const k = `${h.date}::${(h.isin || h.title || "").toUpperCase()}`;
+      if (!holdingQueueByKey[k]) holdingQueueByKey[k] = [];
+      holdingQueueByKey[k].push(h.holdingDays);
+    });
+    const winHoldDays = [];
+    const lossHoldDays = [];
+    closed.forEach((t) => {
+      const k = `${t.date}::${(t.isin || t.title || "").toUpperCase()}`;
+      const q = holdingQueueByKey[k];
+      if (!q || !q.length) return;
+      const d = q.shift();
+      if (t.netGain > 0.005) winHoldDays.push(d);
+      else if (t.netGain < -0.005) lossHoldDays.push(d);
+    });
+    const avgWinHoldingDays =
+      winHoldDays.length > 0 ? Math.round((winHoldDays.reduce((s, d) => s + d, 0) / winHoldDays.length) * 10) / 10 : null;
+    const avgLossHoldingDays =
+      lossHoldDays.length > 0 ? Math.round((lossHoldDays.reduce((s, d) => s + d, 0) / lossHoldDays.length) * 10) / 10 : null;
+
     const dd = computeRealizedDrawdown(closed);
     const openUnrealizedPl = round2(
       (analytics.openPositions || []).reduce((s, pos) => s + pos.unrealizedPl, 0)
     );
     const openInvested = p.openTotalInvested || 0;
     const openUnrealizedPct = openInvested > 0 ? openUnrealizedPl / openInvested : 0;
+
+    // 5B. Strengths & Weaknesses (Best/Worst Assets Closed + Combined with Open, Sectors & Behavior)
+    const classifySectorFn = TRApp.engine && TRApp.engine.classifySector;
+    const sectorCat = (TRApp.engine && TRApp.engine.SECTOR_CATALOG) || {};
+    const getSectorMeta = (isin, title, assetClass) => {
+      const key = classifySectorFn ? classifySectorFn(isin, title, assetClass) : "other";
+      const meta = sectorCat[key] || { it: "Altro", en: "Other", color: "#64748b" };
+      return { sectorKey: key, sectorNameIt: meta.it, sectorNameEn: meta.en, sectorColor: meta.color };
+    };
+
+    const closedAssets = (analytics.isinSummary || []).map((r) => {
+      const feeVal =
+        r.commissions > 0
+          ? r.commissions
+          : paidFeesByIsin[r.isin] || paidFeesByTitle[String(r.title || "").trim().toUpperCase()] || 0;
+      const sec = getSectorMeta(r.isin, r.title, r.assetClass);
+      const costBasis = r.totalCostBasis || r.costBasis || 0;
+      const returnPct =
+        r.netReturnPct != null ? r.netReturnPct : costBasis > 0 ? r.netGain / costBasis : 0;
+      return {
+        isin: r.isin || "",
+        title: r.title || r.isin || "—",
+        ...sec,
+        closedCount: r.closedCount || 0,
+        winRatePct: r.winRatePct != null ? r.winRatePct : 0,
+        costBasis: round2(costBasis),
+        grossGain: round2(r.commissions > 0 ? r.grossGain : r.netGain + feeVal),
+        commissions: round2(feeVal),
+        netGain: round2(r.netGain || 0),
+        returnPct,
+        hasOpen: false,
+        openOnly: false,
+        openUnrealizedPl: 0,
+        openInvested: 0,
+      };
+    });
+
+    const combinedMap = {};
+    closedAssets.forEach((a) => {
+      const k = (a.isin || a.title).toUpperCase();
+      combinedMap[k] = { ...a };
+    });
+    if (!isHistoricalPeriod) {
+      (analytics.openPositions || []).forEach((pos) => {
+        const k = (pos.isin || pos.title).toUpperCase();
+        if (!combinedMap[k]) {
+          const sec = getSectorMeta(pos.isin, pos.title, pos.assetClass);
+          combinedMap[k] = {
+            isin: pos.isin || "",
+            title: pos.title || pos.isin || "—",
+            ...sec,
+            closedCount: 0,
+            winRatePct: 0,
+            costBasis: round2(pos.invested || 0),
+            grossGain: round2(pos.unrealizedPl || 0),
+            commissions: 0,
+            netGain: round2(pos.unrealizedPl || 0),
+            returnPct: pos.unrealizedPct || 0,
+            hasOpen: true,
+            openOnly: true,
+            openUnrealizedPl: round2(pos.unrealizedPl || 0),
+            openInvested: round2(pos.invested || 0),
+          };
+        } else {
+          const cur = combinedMap[k];
+          cur.hasOpen = true;
+          cur.openUnrealizedPl = round2(cur.openUnrealizedPl + (pos.unrealizedPl || 0));
+          cur.openInvested = round2(cur.openInvested + (pos.invested || 0));
+          cur.netGain = round2(cur.netGain + (pos.unrealizedPl || 0));
+          const totalCap = cur.costBasis + cur.openInvested;
+          cur.returnPct = totalCap > 0 ? cur.netGain / totalCap : cur.returnPct;
+        }
+      });
+    }
+    const combinedAssets = Object.values(combinedMap);
+
+    function buildRankings(list) {
+      const winnersEur = list
+        .filter((a) => a.netGain > 0.005)
+        .sort((a, b) => b.netGain - a.netGain)
+        .slice(0, 5);
+      const losersEur = list
+        .filter((a) => a.netGain < -0.005)
+        .sort((a, b) => a.netGain - b.netGain)
+        .slice(0, 5);
+      const winnersPct = list
+        .filter((a) => a.returnPct > 0.0001)
+        .sort((a, b) => b.returnPct - a.returnPct)
+        .slice(0, 5);
+      const losersPct = list
+        .filter((a) => a.returnPct < -0.0001)
+        .sort((a, b) => a.returnPct - b.returnPct)
+        .slice(0, 5);
+      return { winnersEur, losersEur, winnersPct, losersPct };
+    }
+
+    const closedRankings = buildRankings(closedAssets);
+    const combinedRankings = buildRankings(combinedAssets);
+
+    // Sector performance ranking (from closed trades in period)
+    const secMap = {};
+    closedAssets.forEach((a) => {
+      if (!secMap[a.sectorKey]) {
+        secMap[a.sectorKey] = {
+          sectorKey: a.sectorKey,
+          labelIt: a.sectorNameIt,
+          labelEn: a.sectorNameEn,
+          color: a.sectorColor,
+          netGain: 0,
+          closedCount: 0,
+          winsWeighted: 0,
+          assetCount: 0,
+        };
+      }
+      const s = secMap[a.sectorKey];
+      s.netGain = round2(s.netGain + a.netGain);
+      s.closedCount += a.closedCount;
+      s.winsWeighted += a.winRatePct * a.closedCount;
+      s.assetCount += 1;
+    });
+    const sectorRanking = Object.values(secMap)
+      .map((s) => ({
+        ...s,
+        winRatePct: s.closedCount > 0 ? s.winsWeighted / s.closedCount : 0,
+      }))
+      .sort((a, b) => b.netGain - a.netGain);
+    const bestSector = sectorRanking.find((s) => s.netGain > 0.005) || null;
+    const worstSector =
+      sectorRanking
+        .slice()
+        .reverse()
+        .find((s) => s.netGain < -0.005) || null;
+
+    // Monthly best/worst (engine exposes analytics.monthlySummary and analytics.charts.monthlyBars)
+    const rawMonthly =
+      (Array.isArray(analytics.monthlySummary) && analytics.monthlySummary.length
+        ? analytics.monthlySummary
+        : analytics.charts && Array.isArray(analytics.charts.monthlyBars)
+        ? analytics.charts.monthlyBars
+        : []) || [];
+    const monthly = rawMonthly.filter(
+      (m) => (m.closedCount || 0) > 0 || (m.opsExecuted || 0) > 0 || Math.abs(m.netGain || 0) > 0.005
+    );
+    const bestMonth = monthly.length
+      ? monthly.slice().sort((a, b) => (b.netGain || 0) - (a.netGain || 0))[0]
+      : null;
+    const worstMonth = monthly.length
+      ? monthly.slice().sort((a, b) => (a.netGain || 0) - (b.netGain || 0))[0]
+      : null;
+
+    // Executive Health Score (0-100) & Dynamic Narrative
+    let healthScore = 72;
+    if (closed.length === 0 && tradingMoves.length === 0) {
+      healthScore = 0;
+    } else {
+      let score = 55;
+      // Profit Factor contribution (+/- 20)
+      if (profitFactor >= 1.8) score += 20;
+      else if (profitFactor >= 1.25) score += 14;
+      else if (profitFactor >= 1.0) score += 6;
+      else if (profitFactor >= 0.7) score -= 8;
+      else score -= 18;
+      // Expectancy & Net gain (+/- 10)
+      if (p.netGainTrading > 0) score += 10;
+      else if (p.netGainTrading < -500) score -= 10;
+      else if (p.netGainTrading < 0) score -= 5;
+      // Fee drag penalty (up to -15)
+      if (feeIncidenceOnVolumePct <= 0.0025) score += 8;
+      else if (feeIncidenceOnVolumePct <= 0.005) score += 2;
+      else if (feeIncidenceOnVolumePct <= 0.01) score -= 7;
+      else score -= 14;
+      // Discipline penalties (small tickets & re-entries)
+      if (paidFeeOrders.length > 0) {
+        const smallRatio = smallTickets.length / paidFeeOrders.length;
+        if (smallRatio > 0.4) score -= 8;
+        else if (smallRatio > 0.2) score -= 4;
+        else score += 4;
+      }
+      if (closeReentries.length >= 6) score -= 8;
+      else if (closeReentries.length >= 2) score -= 4;
+      else score += 3;
+
+      healthScore = Math.max(15, Math.min(98, Math.round(score)));
+    }
+
+    const healthLevel =
+      closed.length === 0 && tradingMoves.length === 0
+        ? "empty"
+        : healthScore >= 78
+        ? "excellent"
+        : healthScore >= 60
+        ? "good"
+        : healthScore >= 42
+        ? "warning"
+        : "critical";
+
+    const fmtEurSimple = (v) => {
+      const sign = v > 0 ? "+" : "";
+      return `${sign}${round2(v).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+    };
+
+    let narrativeIt = "";
+    let narrativeEn = "";
+    if (closed.length === 0 && tradingMoves.length === 0) {
+      narrativeIt = "Nessuna operazione nel periodo o nella banca selezionati. Amplia l'intervallo temporale o seleziona un'altra banca per valutare l'operatività.";
+      narrativeEn = "No trading activity found for the selected bank and period. Widen the date range or switch banks to review your performance.";
+    } else {
+      const wrStr = `${(winRatePct * 100).toFixed(1)}%`;
+      const bestStrIt = closedRankings.winnersEur[0]
+        ? ` Miglior contributo: ${closedRankings.winnersEur[0].title} (${fmtEurSimple(closedRankings.winnersEur[0].netGain)}).`
+        : "";
+      const worstStrIt = closedRankings.losersEur[0]
+        ? ` Maggior peso negativo: ${closedRankings.losersEur[0].title} (${fmtEurSimple(closedRankings.losersEur[0].netGain)}).`
+        : "";
+      const feePartIt =
+        totalPaidFeesAbs > 0
+          ? ` Le commissioni incidono per ${round2(totalPaidFeesAbs).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € (${(feeIncidenceOnVolumePct * 100).toFixed(2)}% sul volume).`
+          : "";
+      const asymIt =
+        losses.length > 0 && wins.length > 0 && Math.abs(avgLossEur) > avgWinEur * 1.35
+          ? ` Attenzione al payoff: la perdita media (${fmtEurSimple(avgLossEur)}) supera il guadagno medio (${fmtEurSimple(avgWinEur)}).`
+          : "";
+
+      narrativeIt = `Hai chiuso ${closed.length} operazioni con Win Rate del ${wrStr} e risultato netto di ${fmtEurSimple(p.netGainTrading)}.${bestStrIt}${worstStrIt}${feePartIt}${asymIt}`;
+
+      const bestStrEn = closedRankings.winnersEur[0]
+        ? ` Top contributor: ${closedRankings.winnersEur[0].title} (${fmtEurSimple(closedRankings.winnersEur[0].netGain)}).`
+        : "";
+      const worstStrEn = closedRankings.losersEur[0]
+        ? ` Biggest drag: ${closedRankings.losersEur[0].title} (${fmtEurSimple(closedRankings.losersEur[0].netGain)}).`
+        : "";
+      const feePartEn =
+        totalPaidFeesAbs > 0
+          ? ` Paid commissions total €${round2(totalPaidFeesAbs).toFixed(2)} (${(feeIncidenceOnVolumePct * 100).toFixed(2)}% of volume).`
+          : "";
+      const asymEn =
+        losses.length > 0 && wins.length > 0 && Math.abs(avgLossEur) > avgWinEur * 1.35
+          ? ` Watch payoff asymmetry: average loss (${fmtEurSimple(avgLossEur)}) outweighs average win (${fmtEurSimple(avgWinEur)}).`
+          : "";
+
+      narrativeEn = `You closed ${closed.length} trades with a ${wrStr} win rate and ${fmtEurSimple(p.netGainTrading)} net P&L.${bestStrEn}${worstStrEn}${feePartEn}${asymEn}`;
+    }
 
     // 6. Generate 3–5 Practical, Impact-Sortable Recommendations tailored to selected broker(s) & period
     const recs = [];
@@ -490,6 +760,35 @@
         highFeeIsins,
         closeReentries,
       },
+      summary: {
+        healthScore,
+        healthLevel,
+        profitFactor,
+        payoffRatio,
+        totalWinsEur,
+        totalLossesAbsEur,
+        netGainTrading: round2(p.netGainTrading || 0),
+        narrativeIt,
+        narrativeEn,
+      },
+      strengthsWeaknesses: {
+        isHistoricalPeriod,
+        closedAssets,
+        combinedAssets,
+        closed: closedRankings,
+        combined: combinedRankings,
+        sectorRanking,
+        bestSector,
+        worstSector,
+        behavior: {
+          avgWinHoldingDays,
+          avgLossHoldingDays,
+          bestMonth,
+          worstMonth,
+          winCount: wins.length,
+          lossCount: losses.length,
+        },
+      },
       metrics: {
         closedCount: closed.length,
         winRatePct,
@@ -497,7 +796,11 @@
         expectancyPct,
         avgWinEur,
         avgLossEur,
+        profitFactor,
+        payoffRatio,
         avgHoldingDays,
+        avgWinHoldingDays,
+        avgLossHoldingDays,
         maxDrawdownEur: dd.maxDrawdownEur,
         maxDrawdownPct: dd.maxDrawdownPct,
         openUnrealizedPl,

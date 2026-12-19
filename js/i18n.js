@@ -137,7 +137,35 @@
       tabClosed: "Operazioni Chiuse",
       tabLedger: "Movimenti",
       tabTax: "Cassetto Fiscale",
-      tabCoach: "Suggerimenti",
+      tabCoach: "Operatività",
+      tabMarket: "Mercato",
+      coachSwTitle: "Dove sei andato forte vs Dove hai sofferto",
+      coachSwSub: "Classifica titoli migliori e peggiori, settori e pattern operativi — clicca su un titolo per vedere i movimenti",
+      coachSwClosedOnly: "Solo Chiuse",
+      coachSwInclOpen: "Incl. Aperte",
+      coachTopWinnersTitle: "Punti di Forza — Top 5 Migliori",
+      coachTopLosersTitle: "Dove hai sofferto — Top 5 Peggiori",
+      coachSubActions: "Azioni Prioritarie",
+      coachSubCosts: "Costi & Efficienza",
+      coachSubDiscipline: "Disciplina & Timing",
+      ddExportCsv: "Esporta CSV",
+      navBackTo: "Torna a {page}",
+      navBackGeneric: "Indietro",
+      navFilterActive: "Filtro: {val}",
+      histAllocInvested: "Capitale Investito",
+      histAllocYearEnd: "Fine Anno",
+      chartAllocHistInvestedTitle: "Allocazione Investimenti {period}",
+      chartAllocHistInvestedSub: "Titoli su cui hai investito maggiormente (somma acquisti del periodo) — clicca per i movimenti",
+      chartAllocHistYearEndTitle: "Portafoglio al {date}",
+      chartAllocHistYearEndSub: "Fotografia delle posizioni rimaste aperte a fine periodo — clicca per i movimenti",
+      chartSectorHistInvestedTitle: "Settori Investiti {period} (%)",
+      chartSectorHistInvestedSub: "Peso percentuale del capitale acquistato suddiviso per settore — clicca per i movimenti",
+      chartSectorHistYearEndTitle: "Settori a Fine Periodo ({date})",
+      chartSectorHistYearEndSub: "Peso percentuale del portafoglio aperto a fine periodo per settore",
+      kpiDrillHint: "Clicca per vedere i movimenti di riferimento",
+      marketPreviewBadge: "In arrivo — Milestone B (v2.0.0)",
+      marketPreviewTitle: "Analisi di Mercato & Timing Acquisto/Vendita",
+      marketPreviewSub: "Questa sezione integrerà indicatori di Ampiezza di Mercato (% titoli sopra SMA 20/50/200 stile $NDTW), RSI, Medie Mobili, MACD, Bande di Bollinger, Volumi, Distanza 52W, Fondamentali, Watchlist personalizzabile e Radar Opportunità con profilo switchabile Swing / Accumulo.",
       navReportsGroup: "Report & Storico",
       navReportsHeading: "Analisi Performance",
       navLedgerHeading: "Archivio",
@@ -592,7 +620,35 @@
       tabClosed: "Closed Trades",
       tabLedger: "Movements",
       tabTax: "Tax Drawer",
-      tabCoach: "Trade Coach",
+      tabCoach: "Trading Review",
+      tabMarket: "Market",
+      coachSwTitle: "Where You Excelled vs Where You Struggled",
+      coachSwSub: "Top winners and losers, sector breakdown, and behavioral patterns — click any asset to inspect movements",
+      coachSwClosedOnly: "Closed Only",
+      coachSwInclOpen: "Incl. Open",
+      coachTopWinnersTitle: "Strengths — Top 5 Winners",
+      coachTopLosersTitle: "Weaknesses — Top 5 Losers",
+      coachSubActions: "Priority Actions",
+      coachSubCosts: "Costs & Efficiency",
+      coachSubDiscipline: "Discipline & Timing",
+      ddExportCsv: "Export CSV",
+      navBackTo: "Back to {page}",
+      navBackGeneric: "Back",
+      navFilterActive: "Filter: {val}",
+      histAllocInvested: "Capital Invested",
+      histAllocYearEnd: "Year-End",
+      chartAllocHistInvestedTitle: "Investment Allocation {period}",
+      chartAllocHistInvestedSub: "Assets with the largest buy volume in the period — click to inspect movements",
+      chartAllocHistYearEndTitle: "Portfolio Snapshot ({date})",
+      chartAllocHistYearEndSub: "Open holdings snapshot at the end of the selected period — click to inspect movements",
+      chartSectorHistInvestedTitle: "Sector Allocation {period} (%)",
+      chartSectorHistInvestedSub: "Percentage share of bought capital grouped by sector — click to inspect movements",
+      chartSectorHistYearEndTitle: "Year-End Sectors ({date})",
+      chartSectorHistYearEndSub: "Open holdings breakdown by sector at period end",
+      kpiDrillHint: "Click to inspect underlying movements",
+      marketPreviewBadge: "Coming next — Milestone B (v2.0.0)",
+      marketPreviewTitle: "Market Analysis & Buy/Sell Timing",
+      marketPreviewSub: "This workspace will combine Market Breadth (% stocks above SMA 20/50/200 like $NDTW), RSI, Moving Averages, MACD, Bollinger Bands, Volume, 52W distance, fundamentals, customizable Watchlist, and an Opportunity Radar with switchable Swing / Accumulate profiles.",
       navReportsGroup: "Reports & Ledger",
       navReportsHeading: "Performance Analysis",
       navLedgerHeading: "Archive",
@@ -965,12 +1021,45 @@
         maximumFractionDigits: decimals,
       }).format(num);
     },
+    formatDate: (iso) => {
+      if (!iso) return "—";
+      const s = String(iso).trim();
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+      if (!m) return s;
+      return currentLang === "it" ? `${m[3]}/${m[2]}/${m[1]}` : `${m[1]}-${m[2]}-${m[3]}`;
+    },
     formatMonth: (ym) => {
       // ym is "YYYY-MM"
       const [y, m] = ym.split("-").map(Number);
       const d = new Date(y, m - 1, 1);
       const locale = currentLang === "it" ? "it-IT" : "en-US";
       return d.toLocaleDateString(locale, { month: "long", year: "numeric" });
+    },
+    renderTypeBadge: (type) => {
+      const t = String(type || "").trim().toUpperCase();
+      const esc = (s) =>
+        String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      if (t === "BUY") return `<span class="badge badge-buy">BUY</span>`;
+      if (t === "SELL") return `<span class="badge badge-sell">SELL</span>`;
+      if (t === "DIVIDEND") return `<span class="badge badge-teal">DIVIDEND</span>`;
+      if (t === "INTEREST" || t === "INTEREST_PAYMENT") return `<span class="badge badge-teal">INTEREST</span>`;
+      if (t === "DIVIDEND_TAX") return `<span class="badge badge-amber">RIT. DIV.</span>`;
+      if (t === "INTEREST_TAX") return `<span class="badge badge-amber">RIT. INT.</span>`;
+      if (t === "TOBIN_TAX") return `<span class="badge badge-amber">TOBIN TAX</span>`;
+      if (t === "STAMP_DUTY_DOSSIER") return `<span class="badge badge-amber">BOLLO TITOLI</span>`;
+      if (t === "STAMP_DUTY_CASH") return `<span class="badge badge-amber">BOLLO CONTO</span>`;
+      if (t === "CAPITAL_GAIN_TAX") return `<span class="badge badge-amber">CAPITAL GAIN</span>`;
+      if (t === "TAX_REFUND") return `<span class="badge badge-amber">RIMB. TAX</span>`;
+      if (t === "TRANSFER_INBOUND" || t === "TRANSFER_IN" || t === "DEPOSIT") {
+        return `<span class="badge badge-deposit">DEPOSIT</span>`;
+      }
+      if (t === "TRANSFER_OUTBOUND" || t === "TRANSFER_OUT" || t === "WITHDRAWAL" || t === "CARD_SPEND") {
+        return `<span class="badge badge-withdrawal">WITHDRAWAL</span>`;
+      }
+      if (t === "ACCOUNT_FEE") return `<span class="badge badge-neutral">CANONE</span>`;
+      if (t === "CONVERSION_IN") return `<span class="badge badge-purple">CONV +</span>`;
+      if (t === "CONVERSION_OUT") return `<span class="badge badge-purple">CONV −</span>`;
+      return `<span class="badge badge-neutral">${esc(t || "—")}</span>`;
     },
   };
 })(window);

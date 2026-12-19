@@ -1278,6 +1278,114 @@
             })
             .sort((a, b) => b.value - a.value);
         })(),
+        // Period-based allocation built from all BUY orders in [startDate, endDate] (for historical year analysis)
+        investedAllocationByAsset: (() => {
+          const buys = movementsInPeriod.filter((m) => m.category === "TRADING" && m.type === "BUY" && Math.abs(m.amount || 0) > 0.005);
+          const grouped = {};
+          buys.forEach((m) => {
+            const gk = (m.isin || m.title || "").trim().toUpperCase();
+            if (!gk) return;
+            if (!grouped[gk]) {
+              const secKey = classifySector(m.isin, m.title, m.assetClass);
+              const cat = SECTOR_CATALOG[secKey] || SECTOR_CATALOG.other;
+              grouped[gk] = {
+                label: m.title || m.isin,
+                isin: m.isin || "",
+                sectorKey: secKey,
+                sectorNameIt: cat.it,
+                sectorNameEn: cat.en,
+                value: 0,
+              };
+            }
+            grouped[gk].value = round2(grouped[gk].value + Math.abs(m.amount || 0));
+          });
+          const sorted = Object.values(grouped).sort((a, b) => b.value - a.value);
+          const MAX_SLICES = 10;
+          const top = sorted.slice(0, MAX_SLICES);
+          const tail = sorted.slice(MAX_SLICES);
+          const sectorShadeIdx = {};
+          const slices = top.map((a) => {
+            const cat = SECTOR_CATALOG[a.sectorKey] || SECTOR_CATALOG.other;
+            const sIdx = sectorShadeIdx[a.sectorKey] || 0;
+            sectorShadeIdx[a.sectorKey] = sIdx + 1;
+            return {
+              label: a.label,
+              isin: a.isin,
+              sectorKey: a.sectorKey,
+              sectorNameIt: a.sectorNameIt,
+              sectorNameEn: a.sectorNameEn,
+              value: a.value,
+              color: cat.shades[sIdx % cat.shades.length],
+            };
+          });
+          if (tail.length > 0) {
+            const tailVal = round2(tail.reduce((s, x) => s + x.value, 0));
+            slices.push({
+              label: `Altri titoli (${tail.length})`,
+              labelEn: `Other assets (${tail.length})`,
+              isin: "",
+              isOtherBucket: true,
+              otherAssets: tail.map((x) => ({ isin: x.isin, title: x.label, value: x.value })),
+              sectorKey: "other",
+              sectorNameIt: "Vari settori",
+              sectorNameEn: "Various sectors",
+              value: tailVal,
+              color: "#94a3b8",
+            });
+          }
+          return slices;
+        })(),
+        investedAllocationBySector: (() => {
+          const buys = movementsInPeriod.filter((m) => m.category === "TRADING" && m.type === "BUY" && Math.abs(m.amount || 0) > 0.005);
+          const holdingMap = {};
+          let totalBuy = 0;
+          buys.forEach((m) => {
+            const amt = Math.abs(m.amount || 0);
+            totalBuy += amt;
+            const gk = (m.isin || m.title || "").trim().toUpperCase();
+            if (!gk) return;
+            if (!holdingMap[gk]) {
+              holdingMap[gk] = {
+                title: m.title || m.isin,
+                isin: m.isin || "",
+                sectorKey: classifySector(m.isin, m.title, m.assetClass),
+                value: 0,
+              };
+            }
+            holdingMap[gk].value = round2(holdingMap[gk].value + amt);
+          });
+          const bySec = {};
+          Object.values(holdingMap).forEach((h) => {
+            const cat = SECTOR_CATALOG[h.sectorKey] || SECTOR_CATALOG.other;
+            if (!bySec[h.sectorKey]) {
+              bySec[h.sectorKey] = {
+                sectorKey: h.sectorKey,
+                labelIt: cat.it,
+                labelEn: cat.en,
+                color: cat.color,
+                value: 0,
+                pct: 0,
+                count: 0,
+                holdings: [],
+              };
+            }
+            bySec[h.sectorKey].value = round2(bySec[h.sectorKey].value + h.value);
+            bySec[h.sectorKey].count += 1;
+            bySec[h.sectorKey].holdings.push({
+              title: h.title,
+              isin: h.isin,
+              value: h.value,
+              pctOfPortfolio: totalBuy > 0 ? h.value / totalBuy : 0,
+            });
+          });
+          return Object.values(bySec)
+            .map((sec) => {
+              sec.pct = totalBuy > 0 ? sec.value / totalBuy : 0;
+              sec.holdings.sort((a, b) => b.value - a.value);
+              return sec;
+            })
+            .sort((a, b) => b.value - a.value);
+        })(),
       },
     };
   }

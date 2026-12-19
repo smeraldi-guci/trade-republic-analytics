@@ -1,9 +1,12 @@
-/* Trade Republic Analytics — UI Controller for Cassetto Fiscale & Suggerimenti */
+/* Vantage — UI Controller for Cassetto Fiscale & Analisi Operatività */
 (function (global) {
   const TRApp = (global.TRApp = global.TRApp || {});
 
   const uiState = {
     coachSortBy: "impact", // "impact" | "saving" | "category"
+    swMetric: "eur", // "eur" | "pct"
+    swScope: "closed", // "closed" | "combined"
+    activeSubtab: "actions", // "actions" | "costs" | "discipline"
     smallTicketThreshold: 500,
     reentryWindowDays: 5,
     lastTaxData: null,
@@ -270,7 +273,7 @@
                     : `<span class="badge badge-success">${lang === "en" ? "Active" : "Attiva"}</span>`;
                 return `<tr>
                   <td class="num"><strong>${i18n.formatCurrency(pl.amount)}</strong></td>
-                  <td class="mono">${escapeHtml(pl.expiryDate || "—")}</td>
+                  <td class="mono">${escapeHtml(i18n.formatDate(pl.expiryDate))}</td>
                   <td>${stBadge}</td>
                   <td>${escapeHtml(pl.note || "—")}</td>
                   <td class="num"><button type="button" class="btn btn-ghost btn-sm js-del-prior-loss" data-id="${escapeHtml(pl.id)}" title="Rimuovi">✕</button></td>
@@ -377,7 +380,7 @@
               (tr) => `<tr>
                 <td class="mono">${escapeHtml(tr.transaction_id)}</td>
                 <td class="mono text-muted">${escapeHtml(tr.linked_buy_transaction_ids.join(", "))}</td>
-                <td class="mono">${escapeHtml(tr.date)}</td>
+                <td class="mono">${escapeHtml(i18n.formatDate(tr.date))}</td>
                 <td><strong>${escapeHtml(tr.title)}</strong></td>
                 <td class="mono">${escapeHtml(tr.isin)}</td>
                 <td class="num ${tr.taxableResult > 0.005 ? "text-net" : tr.taxableResult < -0.005 ? "text-loss" : "text-zero"}">${i18n.formatCurrency(tr.taxableResult)}</td>
@@ -496,10 +499,68 @@
 
     const c = coach.costs;
     const m = coach.metrics;
-    const hasTaxes = Math.abs(analytics.periodSummary.tradingTaxes || 0) > 0.01;
+    const sum = coach.summary || {};
+    const sw = coach.strengthsWeaknesses || {};
 
-    // 1. KPI Summary Row
+    // 1. Layer 1 — Executive Summary Banner
+    const sumEl = $("coachSummaryBanner");
+    if (sumEl) {
+      const verdictMap = {
+        excellent: { cls: "badge-success", it: "Operatività Solida", en: "Strong Execution" },
+        good: { cls: "badge-demo", it: "Buon Equilibrio", en: "Good Balance" },
+        warning: { cls: "badge-amber", it: "Margini di Miglioramento", en: "Room to Optimize" },
+        critical: { cls: "badge-danger", it: "Attenzione a Costi / Rischio", en: "Cost / Risk Alert" },
+        empty: { cls: "badge-neutral", it: "Nessuna Attività", en: "No Activity" },
+      };
+      const vMeta = verdictMap[sum.healthLevel] || verdictMap.empty;
+      const scoreDisplay = sum.healthLevel === "empty" ? "—" : String(sum.healthScore);
+      const pfText =
+        sum.profitFactor >= 99 ? "∞" : sum.profitFactor > 0 ? i18n.formatNumber(sum.profitFactor, 2) : "—";
+      const payoffText =
+        sum.payoffRatio >= 99 ? "∞" : sum.payoffRatio > 0 ? `${i18n.formatNumber(sum.payoffRatio, 2)}×` : "—";
+
+      sumEl.innerHTML = `
+        <div class="coach-summary-inner">
+          <div class="coach-score-box">
+            <div class="coach-score-ring ${escapeHtml(sum.healthLevel || "empty")}" title="${lang === "en" ? "Execution Efficiency Score" : "Punteggio Efficienza Operativa"}">
+              <span class="coach-score-num">${scoreDisplay}</span>
+              <span class="coach-score-max">/100</span>
+            </div>
+          </div>
+          <div class="coach-summary-copy">
+            <div class="coach-summary-head">
+              <h2 class="coach-summary-title">${lang === "en" ? "Trading Performance Summary" : "Riepilogo Operatività"}</h2>
+              <span class="badge ${vMeta.cls}">${lang === "en" ? vMeta.en : vMeta.it}</span>
+              <span class="badge badge-neutral">Profit Factor: <strong>${pfText}</strong></span>
+              <span class="badge badge-neutral">Payoff: <strong>${payoffText}</strong></span>
+            </div>
+            <p class="coach-summary-text">${escapeHtml(lang === "en" ? sum.narrativeEn : sum.narrativeIt)}</p>
+          </div>
+        </div>`;
+    }
+
+    // 1B. Core KPI Summary Row (4 cards)
+    const pfDisplay = m.profitFactor >= 99 ? "∞" : m.profitFactor > 0 ? i18n.formatNumber(m.profitFactor, 2) : "—";
+    const payoffDisplay = m.payoffRatio >= 99 ? "∞" : m.payoffRatio > 0 ? `${i18n.formatNumber(m.payoffRatio, 2)}×` : "—";
     $("coachKpis").innerHTML = [
+      {
+        label: t("coachKpiExpectancy"),
+        value: i18n.formatCurrency(m.expectancyNetEur, true),
+        sub: t("coachKpiExpectancySub", {
+          wr: i18n.formatPct(m.winRatePct, 1),
+          pct: i18n.formatPct(m.expectancyPct, 2, true),
+        }),
+        accent: m.expectancyNetEur >= 0 ? "var(--emerald)" : "var(--crimson)",
+      },
+      {
+        label: lang === "en" ? "Profit Factor & Payoff" : "Profit Factor & Payoff",
+        value: pfDisplay,
+        sub:
+          lang === "en"
+            ? `Payoff ${payoffDisplay} · Avg W ${i18n.formatCurrency(m.avgWinEur)} / L ${i18n.formatCurrency(m.avgLossEur)}`
+            : `Payoff ${payoffDisplay} · Media +${i18n.formatCurrency(m.avgWinEur)} / ${i18n.formatCurrency(m.avgLossEur)}`,
+        accent: m.profitFactor >= 1.2 ? "var(--emerald)" : m.profitFactor >= 1 ? "var(--amber)" : "var(--crimson)",
+      },
       {
         label: t("coachKpiFeeVol"),
         value: i18n.formatPct(c.feeIncidenceOnVolumePct, 2),
@@ -509,31 +570,6 @@
           grossPct: i18n.formatPct(c.feeShareOfGrossPct, 1),
         }),
         accent: c.feeShareOfGrossPct > 0.1 ? "var(--crimson)" : "var(--amber)",
-      },
-      hasTaxes
-        ? {
-            label: t("coachKpiTaxGross"),
-            value: i18n.formatPct(c.taxIncidenceOnGrossPct, 2),
-            sub: t("coachKpiTaxGrossSub"),
-            accent: "var(--amber)",
-          }
-        : {
-            label: lang === "en" ? "Avg Fee / Order" : "Commissione Media / Ordine",
-            value: i18n.formatCurrency(c.avgFeePerOrder || 0),
-            sub:
-              lang === "en"
-                ? `${c.paidFeeOrdersCount} paid orders · avg ticket ${i18n.formatCurrency(c.avgTicketEur)}`
-                : `${c.paidFeeOrdersCount} ordini con fee · ticket medio ${i18n.formatCurrency(c.avgTicketEur)}`,
-            accent: "var(--amber)",
-          },
-      {
-        label: t("coachKpiExpectancy"),
-        value: i18n.formatCurrency(m.expectancyNetEur, true),
-        sub: t("coachKpiExpectancySub", {
-          wr: i18n.formatPct(m.winRatePct, 1),
-          pct: i18n.formatPct(m.expectancyPct, 2, true),
-        }),
-        accent: m.expectancyNetEur >= 0 ? "var(--emerald)" : "var(--crimson)",
       },
       {
         label: t("coachKpiHoldingDd"),
@@ -557,7 +593,61 @@
       )
       .join("");
 
-    // 2. Actionable Recommendations (sortable by Impact, Saving, Category)
+    // 2. Layer 2 — Strengths vs Weaknesses (Winners & Losers + Sectors + Behavior)
+    renderStrengthsWeaknesses(coach, lang);
+
+    // 3. Layer 3 — Update Sub-tab Counters & Active Panel
+    const badgeActions = $("coachBadgeActions");
+    const badgeCosts = $("coachBadgeCosts");
+    const badgeDisc = $("coachBadgeDiscipline");
+    if (badgeActions) badgeActions.textContent = String((coach.recommendations || []).length);
+    if (badgeCosts) badgeCosts.textContent = String((coach.diagnostics.smallTickets || []).length + (coach.diagnostics.highFeeIsins || []).length);
+    if (badgeDisc) badgeDisc.textContent = String((coach.diagnostics.closeReentries || []).length);
+    syncCoachSubtabsUi();
+
+    // Holding comparison card inside Discipline sub-tab
+    const holdCard = $("coachHoldingCompareCard");
+    if (holdCard) {
+      const beh = (sw && sw.behavior) || {};
+      const winD = beh.avgWinHoldingDays != null ? `${i18n.formatNumber(beh.avgWinHoldingDays, 1)} ${lang === "en" ? "d" : "g"}` : "—";
+      const lossD = beh.avgLossHoldingDays != null ? `${i18n.formatNumber(beh.avgLossHoldingDays, 1)} ${lang === "en" ? "d" : "g"}` : "—";
+      const dispWarn =
+        beh.avgWinHoldingDays != null && beh.avgLossHoldingDays != null && beh.avgLossHoldingDays > beh.avgWinHoldingDays * 1.5;
+      holdCard.innerHTML = `
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">${lang === "en" ? "Holding Duration: Winners vs Losers" : "Durata Posizioni: Vincenti vs Perdenti"}</h2>
+            <p class="card-sub">${
+              dispWarn
+                ? lang === "en"
+                  ? "Disposition alert: losing trades are held noticeably longer than winning trades."
+                  : "Segnale effetto disposizione: tendi a tenere le posizioni in perdita molto più a lungo di quelle in guadagno."
+                : lang === "en"
+                ? "Comparison of average holding time on winning vs losing closed trades"
+                : "Confronto della permanenza media tra operazioni chiuse in profitto e in perdita"
+            }</p>
+          </div>
+        </div>
+        <div class="coach-holding-grid">
+          <div class="coach-beh-chip">
+            <span class="coach-beh-label">${lang === "en" ? "Avg Holding (All)" : "Holding Medio (Tutte)"}</span>
+            <span class="coach-beh-val">${i18n.formatNumber(m.avgHoldingDays, 1)} ${lang === "en" ? "days" : "giorni"}</span>
+            <span class="coach-beh-sub">${m.closedCount} ${lang === "en" ? "closed trades" : "operazioni chiuse"}</span>
+          </div>
+          <div class="coach-beh-chip">
+            <span class="coach-beh-label">${lang === "en" ? "Winning Trades" : "Chiusure in Profitto"}</span>
+            <span class="coach-beh-val text-net">${winD}</span>
+            <span class="coach-beh-sub">${lang === "en" ? "Avg gain" : "Guadagno medio"}: ${i18n.formatCurrency(m.avgWinEur, true)}</span>
+          </div>
+          <div class="coach-beh-chip">
+            <span class="coach-beh-label">${lang === "en" ? "Losing Trades" : "Chiusure in Perdita"}</span>
+            <span class="coach-beh-val ${dispWarn ? "text-loss" : ""}">${lossD}</span>
+            <span class="coach-beh-sub">${lang === "en" ? "Avg loss" : "Perdita media"}: ${i18n.formatCurrency(m.avgLossEur)}</span>
+          </div>
+        </div>`;
+    }
+
+    // 3A. Actionable Recommendations (sortable by Impact, Saving, Category)
     const sortedRecs = coach.recommendations.slice().sort((a, b) => {
       if (uiState.coachSortBy === "saving") return b.estimatedSavingEur - a.estimatedSavingEur || b.impactScore - a.impactScore;
       if (uiState.coachSortBy === "category") return a.category.localeCompare(b.category) || b.impactScore - a.impactScore;
@@ -635,9 +725,9 @@
           ${st
             .slice(0, 12)
             .map(
-              (r) => `<tr>
-                <td class="mono">${escapeHtml(r.date)}</td>
-                <td><span class="badge ${r.type === "BUY" ? "badge-demo" : "badge-success"}">${escapeHtml(r.type)}</span></td>
+              (r) => `<tr class="dd-row-clickable" data-coach-isin="${escapeHtml(r.isin || "")}" data-coach-title="${escapeHtml(r.title || "")}">
+                <td class="mono">${escapeHtml(i18n.formatDate(r.date))}</td>
+                <td>${i18n.renderTypeBadge(r.type)}</td>
                 <td><strong>${escapeHtml(r.title)}</strong></td>
                 <td class="num">${i18n.formatCurrency(r.notional)}</td>
                 <td class="num text-cost">${i18n.formatCurrency(r.fee)}</td>
@@ -668,7 +758,7 @@
           ${isinFee
             .map((r) => {
               const ratioStr = r.feeToGrossRatio >= 9 ? ">100%" : i18n.formatPct(r.feeToGrossRatio, 1);
-              return `<tr>
+              return `<tr class="dd-row-clickable" data-coach-isin="${escapeHtml(r.isin || "")}" data-coach-title="${escapeHtml(r.title || "")}">
                 <td><strong>${escapeHtml(r.title)}</strong></td>
                 <td class="mono">${escapeHtml(r.isin)}</td>
                 <td class="num ${r.grossGain > 0.005 ? "text-gross" : r.grossGain < -0.005 ? "text-loss" : "text-zero"}">${i18n.formatCurrency(r.grossGain)}</td>
@@ -701,11 +791,11 @@
         <tbody>
           ${re
             .map(
-              (r) => `<tr>
+              (r) => `<tr class="dd-row-clickable" data-coach-isin="${escapeHtml(r.isin || "")}" data-coach-title="${escapeHtml(r.title || "")}">
                 <td><strong>${escapeHtml(r.title)}</strong></td>
                 <td class="mono">${escapeHtml(r.isin)}</td>
-                <td class="mono">${escapeHtml(r.sellDate)}</td>
-                <td class="mono">${escapeHtml(r.buyDate)}</td>
+                <td class="mono">${escapeHtml(i18n.formatDate(r.sellDate))}</td>
+                <td class="mono">${escapeHtml(i18n.formatDate(r.buyDate))}</td>
                 <td class="num"><span class="badge ${r.daysBetween === 0 ? "badge-danger" : "badge-amber"}">${r.daysBetween}${lang === "en" ? "d" : "g"}</span></td>
                 <td class="num ${r.reenteredHigher ? "text-neg" : "text-pos"}">${i18n.formatNumber(r.sellPrice, 2)} → ${i18n.formatNumber(r.buyPrice, 2)} (${i18n.formatPct(r.priceDiffPct, 1, true)})</td>
                 <td class="num text-cost">${i18n.formatCurrency(r.extraFeesEur)}</td>
@@ -713,6 +803,150 @@
             )
             .join("")}
         </tbody>`;
+    }
+  }
+
+  function syncCoachSubtabsUi() {
+    const bar = $("coachSubtabs");
+    if (!bar) return;
+    bar.querySelectorAll(".coach-subtab").forEach((btn) => {
+      const id = btn.getAttribute("data-coach-subtab");
+      const active = id === uiState.activeSubtab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    ["actions", "costs", "discipline"].forEach((id) => {
+      const panel = $(`coachSub-${id}`);
+      if (panel) panel.classList.toggle("active", id === uiState.activeSubtab);
+    });
+  }
+
+  function renderStrengthsWeaknesses(coach, lang) {
+    const i18n = TRApp.i18n;
+    const sw = (coach && coach.strengthsWeaknesses) || {};
+    const scopeGroup = $("coachSwScopeGroup");
+    const isHist = Boolean(sw.isHistoricalPeriod);
+    if (scopeGroup) {
+      scopeGroup.classList.toggle("hidden", isHist);
+    }
+    const effectiveScope = isHist ? "closed" : uiState.swScope;
+    const bucket = (effectiveScope === "combined" ? sw.combined : sw.closed) || {};
+    const byPct = uiState.swMetric === "pct";
+    const winners = (byPct ? bucket.winnersPct : bucket.winnersEur) || [];
+    const losers = (byPct ? bucket.losersPct : bucket.losersEur) || [];
+
+    const renderList = (rows, isWin) => {
+      if (!rows.length) {
+        return `<div class="coach-sw-empty">${escapeHtml(
+          isWin
+            ? lang === "en"
+              ? "No positive performers in this scope."
+              : "Nessun titolo in profitto con i filtri selezionati."
+            : lang === "en"
+            ? "No losing positions in this scope — great discipline!"
+            : "Nessun titolo in perdita nel periodo selezionato!"
+        )}</div>`;
+      }
+      return rows
+        .map((r, idx) => {
+          const secName = lang === "en" ? r.sectorNameEn : r.sectorNameIt;
+          const primaryVal = byPct
+            ? i18n.formatPct(r.returnPct || 0, 2, true)
+            : i18n.formatCurrency(r.netGain || 0, true);
+          const secondaryVal = byPct
+            ? i18n.formatCurrency(r.netGain || 0, true)
+            : i18n.formatPct(r.returnPct || 0, 1, true);
+          const metaParts = [];
+          if (secName) metaParts.push(`<span style="color:${r.sectorColor}">●</span> ${escapeHtml(secName)}`);
+          if (r.closedCount > 0) metaParts.push(`${r.closedCount} ${lang === "en" ? "closed" : "chiuse"}`);
+          if (r.hasOpen) metaParts.push(`<span class="badge badge-demo">${lang === "en" ? "Open" : "Aperta"}</span>`);
+          return `
+            <div class="coach-sw-row" data-coach-isin="${escapeHtml(r.isin || "")}" data-coach-title="${escapeHtml(r.title || "")}" title="${lang === "en" ? "Click to inspect movements" : "Clicca per vedere i movimenti"}">
+              <div class="coach-sw-row-left">
+                <span class="coach-sw-rank">#${idx + 1}</span>
+                <div class="coach-sw-asset">
+                  <div class="coach-sw-name">${escapeHtml(r.title)}</div>
+                  <div class="coach-sw-meta">${metaParts.join(" · ")}</div>
+                </div>
+              </div>
+              <div class="coach-sw-row-right">
+                <div class="coach-sw-val ${isWin ? "text-net" : "text-loss"}">${primaryVal}</div>
+                <div class="coach-sw-subval">${secondaryVal}</div>
+              </div>
+            </div>`;
+        })
+        .join("");
+    };
+
+    const winEl = $("coachWinnersList");
+    const lossEl = $("coachLosersList");
+    if (winEl) winEl.innerHTML = renderList(winners, true);
+    if (lossEl) lossEl.innerHTML = renderList(losers, false);
+
+    // Behavior & Sectors Strip
+    const strip = $("coachBehaviorStrip");
+    if (strip) {
+      const beh = sw.behavior || {};
+      const bestSec = sw.bestSector;
+      const worstSec = sw.worstSector;
+      const bestM = beh.bestMonth;
+      const worstM = beh.worstMonth;
+      const chips = [];
+
+      chips.push({
+        label: lang === "en" ? "Best Sector" : "Miglior Settore",
+        val: bestSec ? (lang === "en" ? bestSec.labelEn : bestSec.labelIt) : "—",
+        sub: bestSec ? `${i18n.formatCurrency(bestSec.netGain, true)} · ${bestSec.closedCount} ${lang === "en" ? "trades" : "chiuse"}` : lang === "en" ? "No positive sector" : "Nessun settore positivo",
+        cls: bestSec ? "text-net" : "",
+      });
+      chips.push({
+        label: lang === "en" ? "Weakest Sector" : "Settore più Critico",
+        val: worstSec ? (lang === "en" ? worstSec.labelEn : worstSec.labelIt) : "—",
+        sub: worstSec ? `${i18n.formatCurrency(worstSec.netGain, true)} · ${worstSec.closedCount} ${lang === "en" ? "trades" : "chiuse"}` : lang === "en" ? "No negative sector" : "Nessun settore in rosso",
+        cls: worstSec ? "text-loss" : "",
+      });
+      chips.push({
+        label: lang === "en" ? "Best / Worst Month" : "Miglior / Peggior Mese",
+        val: bestM
+          ? `${i18n.formatMonth(bestM.ym || bestM.month)}: ${i18n.formatCurrency(bestM.netGain, true)}`
+          : "—",
+        sub:
+          worstM && (!bestM || (worstM.ym || worstM.month) !== (bestM.ym || bestM.month))
+            ? `${lang === "en" ? "Worst" : "Peggiore"}: ${i18n.formatMonth(worstM.ym || worstM.month)} (${i18n.formatCurrency(worstM.netGain, true)})`
+            : lang === "en"
+            ? "Single active month"
+            : "Un solo mese attivo",
+        cls: bestM && bestM.netGain >= 0 ? "text-net" : "text-loss",
+      });
+      const winH = beh.avgWinHoldingDays != null ? `${i18n.formatNumber(beh.avgWinHoldingDays, 1)}${lang === "en" ? "d" : "g"}` : "—";
+      const lossH = beh.avgLossHoldingDays != null ? `${i18n.formatNumber(beh.avgLossHoldingDays, 1)}${lang === "en" ? "d" : "g"}` : "—";
+      chips.push({
+        label: lang === "en" ? "Holding: Wins vs Losses" : "Holding: Vincenti vs Perdenti",
+        val: `${winH}  vs  ${lossH}`,
+        sub:
+          beh.avgWinHoldingDays != null && beh.avgLossHoldingDays != null && beh.avgLossHoldingDays > beh.avgWinHoldingDays * 1.5
+            ? lang === "en"
+              ? "Losses held longer than winners"
+              : "Tieni le perdite più a lungo dei profitti"
+            : lang === "en"
+            ? "Balanced exit discipline"
+            : "Durata equilibrata tra profitto e perdita",
+        cls:
+          beh.avgWinHoldingDays != null && beh.avgLossHoldingDays != null && beh.avgLossHoldingDays > beh.avgWinHoldingDays * 1.5
+            ? "text-cost"
+            : "",
+      });
+
+      strip.innerHTML = chips
+        .map(
+          (ch) => `
+        <div class="coach-beh-chip">
+          <span class="coach-beh-label">${escapeHtml(ch.label)}</span>
+          <span class="coach-beh-val ${ch.cls}">${escapeHtml(ch.val)}</span>
+          <span class="coach-beh-sub">${escapeHtml(ch.sub)}</span>
+        </div>`
+        )
+        .join("");
     }
   }
 
@@ -730,7 +964,7 @@
         (tr) => `<tr>
           <td><code>${escapeHtml(tr.transaction_id)}</code></td>
           <td><code>${escapeHtml(tr.linked_buy_transaction_ids.join(", "))}</code></td>
-          <td>${escapeHtml(tr.date)}</td>
+          <td>${escapeHtml(i18n.formatDate(tr.date))}</td>
           <td>${escapeHtml(tr.title)} (${escapeHtml(tr.isin)})</td>
           <td style="text-align:right">${i18n.formatCurrency(tr.costBasis)}</td>
           <td style="text-align:right">${i18n.formatCurrency(tr.proceeds)}</td>
@@ -929,6 +1163,66 @@
         } else if (uiState.reRenderCallback) {
           uiState.reRenderCallback();
         }
+      });
+    }
+
+    // Operatività — Strengths/Weaknesses switches (€ vs %, Closed vs Incl. Open)
+    const swMetricGroup = $("coachSwMetricGroup");
+    if (swMetricGroup) {
+      swMetricGroup.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-sw-metric]");
+        if (!btn) return;
+        uiState.swMetric = btn.getAttribute("data-sw-metric");
+        swMetricGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        if (uiState.lastCoachData) {
+          renderStrengthsWeaknesses(uiState.lastCoachData, TRApp.i18n ? TRApp.i18n.getLang() : "it");
+        }
+      });
+    }
+
+    const swScopeGroup = $("coachSwScopeGroup");
+    if (swScopeGroup) {
+      swScopeGroup.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-sw-scope]");
+        if (!btn) return;
+        uiState.swScope = btn.getAttribute("data-sw-scope");
+        swScopeGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        if (uiState.lastCoachData) {
+          renderStrengthsWeaknesses(uiState.lastCoachData, TRApp.i18n ? TRApp.i18n.getLang() : "it");
+        }
+      });
+    }
+
+    // Operatività — Scalable thematic sub-tabs
+    const coachSubtabs = $("coachSubtabs");
+    if (coachSubtabs) {
+      coachSubtabs.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-coach-subtab]");
+        if (!btn) return;
+        uiState.activeSubtab = btn.getAttribute("data-coach-subtab");
+        syncCoachSubtabsUi();
+      });
+    }
+
+    // Operatività — Clickable asset rows opening Unified Drill-Down Dialog
+    const coachPanel = $("tab-coach");
+    if (coachPanel) {
+      coachPanel.addEventListener("click", (e) => {
+        const row = e.target.closest("[data-coach-isin], [data-coach-title]");
+        if (!row || !TRApp.drilldown || !uiState.lastAnalytics || !uiState.lastAppState) return;
+        const isin = row.getAttribute("data-coach-isin") || "";
+        const title = row.getAttribute("data-coach-title") || "";
+        const appSt = uiState.lastAppState;
+        const sel = appSt.selectedBrokers || [];
+        const brokerMoves =
+          sel.length > 0
+            ? (appSt.movements || []).filter((m) => sel.includes(m.broker || "Trade Republic"))
+            : appSt.movements || [];
+        const brokerLabel = sel.length > 0 ? sel.join(", ") : TRApp.i18n ? TRApp.i18n.t("bankFilterAll") : "Tutte";
+        TRApp.drilldown.openForAsset(isin, title, uiState.lastAnalytics, brokerMoves, {
+          brokerLabel,
+          preferAllHistory: false,
+        });
       });
     }
   }
