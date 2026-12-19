@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Trade Republic Analytics — Dashboard Portafoglio &amp; Guadagni</title>
+  <title>Vantage — Portafoglio, Fisco &amp; Analisi di Mercato</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -13,7 +14,7 @@
       <div class="icon-badge icon-badge-lg tone-blue" style="margin:0 auto 14px">
         <svg class="ui-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
       </div>
-      <div id="dropOverlayText" class="drop-overlay-text">Rilascia qui il file CSV di Trade Republic</div>
+      <div id="dropOverlayText" class="drop-overlay-text">Rilascia qui i tuoi file CSV o Excel</div>
     </div>
   </div>
 
@@ -22,56 +23,85 @@
     <div class="topbar-inner">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="28" height="28">
-            <rect width="32" height="32" rx="8" fill="#1e3a5f"/>
-            <path d="M7 22 L13 15 L18 18 L25 9" stroke="#34d399" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="25" cy="9" r="2.5" fill="#34d399"/>
+          <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
+            <defs>
+              <linearGradient id="vantageBg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#0f172a"/>
+                <stop offset="100%" stop-color="#1e293b"/>
+              </linearGradient>
+              <linearGradient id="vantageLeft" x1="8" y1="10" x2="18" y2="27" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38bdf8"/>
+                <stop offset="100%" stop-color="#6366f1"/>
+              </linearGradient>
+              <linearGradient id="vantageRight" x1="16" y1="27" x2="28" y2="9" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#059669"/>
+                <stop offset="100%" stop-color="#34d399"/>
+              </linearGradient>
+            </defs>
+            <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="9" fill="url(#vantageBg)" stroke="rgba(255,255,255,0.14)" stroke-width="1.2"/>
+            <path d="M8.2 11.2 H13.1 L18.0 21.8 L16.0 26.6 Z" fill="url(#vantageLeft)"/>
+            <path d="M16.0 26.6 L23.5 9.4 H28.3 L19.9 26.6 Z" fill="url(#vantageRight)"/>
           </svg>
         </div>
         <div>
           <div class="brand-title-row">
-            <h1 id="appTitle">Trade Republic Analytics</h1>
+            <h1 id="appTitle">Vantage</h1>
           </div>
-          <p id="appSubtitle" class="brand-sub">Analisi Guadagni Lordi, Netti e Portafoglio</p>
+          <p id="appSubtitle" class="brand-sub">Portafoglio, Fisco &amp; Analisi di Mercato</p>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <button id="btnOpenImport" class="btn btn-primary" type="button">
+        <button id="btnOpenImport" class="btn btn-primary btn-import-hero" type="button">
           <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          <span data-i18n="uploadCsv">Importa CSV</span>
+          <span data-i18n="uploadCsv">Importa</span>
         </button>
-        <button id="btnExportCsv" class="btn btn-secondary hidden" type="button">
-          <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span data-i18n="exportCsv">Esporta CSV</span>
-        </button>
-        <button id="btnClearData" class="btn btn-ghost hidden" type="button">
-          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          <span data-i18n="clearData">Svuota dati</span>
-        </button>
-        <div class="divider-v"></div>
-        <button id="btnOpenGuide" class="btn btn-ghost btn-sm" type="button">
-          <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-          <span data-i18n="guideBtn">Guida</span>
-        </button>
-        <button id="btnOpenFeedback" class="btn btn-ghost btn-sm" type="button">
-          <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <span data-i18n="feedbackBtn">Feedback</span>
-        </button>
-        <div class="legend-wrap">
-          <button id="btnColorLegend" class="btn btn-secondary btn-sm" type="button" aria-expanded="false" aria-haspopup="true">
-            <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8Z"/></svg>
-            <span data-i18n="legendBtn">Legenda</span>
+
+        <div id="dataActionsWrap" class="actions-menu-wrap">
+          <button id="btnDataActions" class="btn btn-utility" type="button" aria-expanded="false" aria-haspopup="menu" title="Altre azioni, Guida, Feedback e Legenda">
+            <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+            <span data-i18n="menuMoreBtn">Altro</span>
           </button>
+          <div id="dataActionsMenu" class="actions-menu-popover" role="menu" aria-label="Menu secondario">
+            <div id="menuSectionDataWrap" class="actions-menu-section hidden">
+              <div class="actions-menu-heading" data-i18n="menuSectionData">Gestione dati</div>
+              <button id="btnExportCsv" class="actions-menu-item hidden" type="button" role="menuitem">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span data-i18n="exportCsv">Esporta CSV</span>
+              </button>
+              <button id="btnClearData" class="actions-menu-item actions-menu-item-danger hidden" type="button" role="menuitem">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                <span data-i18n="clearData">Svuota dati</span>
+              </button>
+              <div class="actions-menu-divider"></div>
+            </div>
+            <div class="actions-menu-section">
+              <div class="actions-menu-heading" data-i18n="menuSectionHelp">Supporto e legenda</div>
+              <button id="btnColorLegend" class="actions-menu-item" type="button" role="menuitem" aria-expanded="false" aria-haspopup="true">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8Z"/></svg>
+                <span data-i18n="legendBtn">Legenda</span>
+              </button>
+              <button id="btnOpenGuide" class="actions-menu-item" type="button" role="menuitem">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <span data-i18n="guideBtn">Guida</span>
+              </button>
+              <button id="btnOpenFeedback" class="actions-menu-item" type="button" role="menuitem">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span data-i18n="feedbackBtn">Feedback</span>
+              </button>
+            </div>
+          </div>
           <div id="colorLegendPopover" class="legend-popover" role="dialog" aria-label="Legenda colori">
             <div class="legend-popover-title">
               <span data-i18n="legendTitle">Legenda Colori Valori</span>
               <button id="btnCloseLegend" class="btn-close" type="button" aria-label="Chiudi" style="font-size:1.15rem">&times;</button>
             </div>
             <div id="colorLegendList" class="legend-list"></div>
-            <div class="legend-version-foot">Trade Republic Analytics · v1.0.0</div>
+            <div class="legend-version-foot">Vantage · v1.1.0</div>
           </div>
         </div>
+
+        <div class="divider-v"></div>
         <button id="btnLangToggle" class="btn btn-icon-only" type="button" title="Switch Language">IT</button>
         <button id="btnThemeToggle" class="btn btn-icon-only" type="button" title="Toggle Theme">🌙</button>
       </div>
@@ -81,32 +111,132 @@
     <div id="subbar" class="subbar hidden">
       <div class="subbar-inner">
         <nav class="tabs" role="tablist" aria-label="Sezioni">
-          <button class="tab active" data-tab="dashboard" role="tab" aria-selected="true" data-i18n="tabDashboard">Dashboard</button>
-          <button class="tab" data-tab="period" role="tab" aria-selected="false" data-i18n="tabPeriod">Riepilogo Periodo</button>
-          <button class="tab" data-tab="portfolio" role="tab" aria-selected="false" data-i18n="tabPortfolio">Portafoglio Aperto</button>
-          <button class="tab" data-tab="isin" role="tab" aria-selected="false" data-i18n="tabIsin">Riepilogo per ISIN</button>
-          <button class="tab" data-tab="closed" role="tab" aria-selected="false" data-i18n="tabClosed">Operazioni Chiuse</button>
-          <button class="tab" data-tab="ledger" role="tab" aria-selected="false" data-i18n="tabLedger">Movimenti TR</button>
-          <button class="tab" data-tab="tax" role="tab" aria-selected="false" data-i18n="tabTax">Cassetto Fiscale</button>
-          <button class="tab" data-tab="coach" role="tab" aria-selected="false" data-i18n="tabCoach">Suggerimenti</button>
+          <!-- Tier 1: Core Daily Views -->
+          <div class="nav-tier nav-tier-core">
+            <button class="tab tab-primary active" data-tab="dashboard" role="tab" aria-selected="true">
+              <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+              <span data-i18n="tabDashboard">Dashboard</span>
+            </button>
+            <button class="tab tab-primary" data-tab="portfolio" role="tab" aria-selected="false">
+              <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+              <span data-i18n="tabPortfolioShort">Portafoglio</span>
+            </button>
+          </div>
+
+          <!-- Tier 2: Grouped Analytical Reports & Ledger -->
+          <div id="navReportsWrap" class="nav-group-wrap">
+            <button type="button" id="btnNavReports" class="nav-group-trigger" aria-haspopup="menu" aria-expanded="false">
+              <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              <span id="navReportsLabel" data-i18n="navReportsGroup">Report &amp; Storico</span>
+              <svg class="ui-icon nav-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="navReportsMenu" class="nav-dropdown-menu" role="menu" aria-label="Report e Storico">
+              <div class="nav-dropdown-heading" data-i18n="navReportsHeading">Analisi Performance</div>
+              <button class="tab nav-dropdown-item" data-tab="closed" role="menuitem" aria-selected="false">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+                <span class="nav-item-text">
+                  <strong data-i18n="tabClosed">Operazioni Chiuse</strong>
+                  <small data-i18n="navClosedDesc">Dettaglio P&amp;L per singola chiusura</small>
+                </span>
+              </button>
+              <button class="tab nav-dropdown-item" data-tab="isin" role="menuitem" aria-selected="false">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                <span class="nav-item-text">
+                  <strong data-i18n="tabIsin">Riepilogo per ISIN</strong>
+                  <small data-i18n="navIsinDesc">Classifica profitti e perdite per titolo</small>
+                </span>
+              </button>
+              <button class="tab nav-dropdown-item" data-tab="period" role="menuitem" aria-selected="false">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span class="nav-item-text">
+                  <strong data-i18n="tabPeriod">Riepilogo Periodo</strong>
+                  <small data-i18n="navPeriodDesc">Tabella mensile di guadagni e costi</small>
+                </span>
+              </button>
+              <div class="nav-dropdown-divider"></div>
+              <div class="nav-dropdown-heading" data-i18n="navLedgerHeading">Archivio</div>
+              <button class="tab nav-dropdown-item" data-tab="ledger" role="menuitem" aria-selected="false">
+                <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg>
+                <span class="nav-item-text">
+                  <strong data-i18n="tabLedger">Movimenti</strong>
+                  <small data-i18n="navLedgerDesc">Registro completo transazioni importate</small>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <span class="nav-tier-divider" aria-hidden="true"></span>
+
+          <!-- Tier 3: Specialized Tools (Tax & Coach) -->
+          <div class="nav-tier nav-tier-tools">
+            <button class="tab tab-tool" data-tab="tax" role="tab" aria-selected="false">
+              <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>
+              <span data-i18n="tabTax">Cassetto Fiscale</span>
+            </button>
+            <button class="tab tab-tool" data-tab="coach" role="tab" aria-selected="false">
+              <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>
+              <span data-i18n="tabCoach">Suggerimenti</span>
+            </button>
+          </div>
         </nav>
 
         <div class="controls-bar">
           <div class="date-controls">
-            <label class="control-group">
-              <span data-i18n="startDate">Data Inizio</span>
-              <input type="date" id="inputStartDate" />
-            </label>
-            <label class="control-group">
-              <span data-i18n="endDate">Data Fine</span>
-              <input type="date" id="inputEndDate" />
-            </label>
-            <select id="selectYearFilter" class="year-select" aria-label="Filtra per anno"></select>
+            <div class="control-group date-field-group">
+              <label for="inputStartDate" data-i18n="startDate">Data Inizio</label>
+              <div class="date-input-wrap">
+                <input type="text" id="inputStartDate" class="date-text-input" placeholder="gg/mm/aaaa" autocomplete="off" inputmode="numeric" aria-label="Data Inizio" />
+                <button type="button" class="date-picker-btn" data-datepicker-for="start" title="Apri calendario" aria-label="Apri calendario data inizio" aria-haspopup="dialog" aria-expanded="false">
+                  <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="control-group date-field-group">
+              <label for="inputEndDate" data-i18n="endDate">Data Fine</label>
+              <div class="date-input-wrap">
+                <input type="text" id="inputEndDate" class="date-text-input" placeholder="gg/mm/aaaa" autocomplete="off" inputmode="numeric" aria-label="Data Fine" />
+                <button type="button" class="date-picker-btn" data-datepicker-for="end" title="Apri calendario" aria-label="Apri calendario data fine" aria-haspopup="dialog" aria-expanded="false">
+                  <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </button>
+              </div>
+            </div>
+            <div id="yearFilterWrap" class="year-filter-wrap">
+              <button type="button" id="btnYearFilter" class="year-filter-btn" aria-haspopup="listbox" aria-expanded="false" data-year-value="">
+                <span id="yearFilterLabel">Anno corrente</span>
+                <svg class="ui-icon year-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="yearFilterPopover" class="year-popover" role="listbox" aria-label="Filtra per anno"></div>
+            </div>
+            <div id="monthFilterWrap" class="month-filter-wrap">
+              <button type="button" id="btnMonthFilter" class="month-filter-btn" aria-haspopup="dialog" aria-expanded="false">
+                <svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span id="monthFilterLabel">Mesi: Tutti</span>
+                <svg class="ui-icon month-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="monthFilterPopover" class="month-popover" role="dialog" aria-label="Seleziona mesi">
+                <div class="month-popover-head">
+                  <span data-i18n="monthFilterTitle">Filtra per Mesi (selezione multipla)</span>
+                  <button type="button" id="btnMonthSelectAll" class="month-link-btn" data-i18n="monthFilterAll">Tutti</button>
+                </div>
+                <div id="monthGrid" class="month-grid"></div>
+                <div class="month-popover-foot">
+                  <div class="month-quarters">
+                    <button type="button" class="month-q-btn" data-quarter="Q1">Q1</button>
+                    <button type="button" class="month-q-btn" data-quarter="Q2">Q2</button>
+                    <button type="button" class="month-q-btn" data-quarter="Q3">Q3</button>
+                    <button type="button" class="month-q-btn" data-quarter="Q4">Q4</button>
+                  </div>
+                  <button type="button" id="btnMonthClear" class="month-link-btn" data-i18n="monthFilterReset">Azzera</button>
+                </div>
+              </div>
+            </div>
             <div class="preset-pills">
               <button type="button" class="pill" data-preset="all" data-i18n="presetAll">Tutto</button>
               <button type="button" class="pill" data-preset="30d" data-i18n="preset30d">30g</button>
               <button type="button" class="pill" data-preset="90d" data-i18n="preset90d">90g</button>
             </div>
+            <!-- Shared Custom Calendar Date Picker Popover -->
+            <div id="datePickerPopover" class="dp-popover" role="dialog" aria-label="Calendario"></div>
           </div>
 
           <div class="method-toggle" title="Metodo di calcolo costo di carico">
@@ -115,6 +245,32 @@
             <button type="button" class="seg-btn" data-method="FIFO" data-i18n="methodFifo">FIFO</button>
           </div>
         </div>
+      </div>
+
+      <!-- Prominent Multi-Bank Filter Strip -->
+      <div id="bankFilterStrip" class="bank-filter-strip hidden">
+        <div class="bank-filter-inner">
+          <div class="bank-filter-label">
+            <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M12 2 2 7h20L12 2Z"/></svg>
+            <span data-i18n="bankFilterLabel">Banche:</span>
+          </div>
+          <div id="bankFilterChips" class="bank-filter-chips" role="group" aria-label="Filtro banche"></div>
+          <div class="bank-filter-right">
+            <label id="bankMultiToggleWrap" class="bank-multi-toggle hidden" title="Attiva per selezionare più banche contemporaneamente">
+              <input type="checkbox" id="chkBankMultiSelect" />
+              <span data-i18n="bankMultiSelect">Selezione multipla</span>
+            </label>
+            <button type="button" id="btnOpenCompleteness" class="btn btn-sm bank-health-btn hidden"></button>
+            <button type="button" id="btnQuickAddBank" class="btn btn-ghost btn-sm bank-add-btn">
+              <span>+</span>
+              <span data-i18n="bankAddBtn">Aggiungi banca</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <!-- Subtle Workspace Loading Bar (for multi-year bank switching) -->
+      <div id="workspaceLoadingBar" class="workspace-loading-bar hidden" role="status" aria-live="polite">
+        <div class="workspace-loading-track"><div class="workspace-loading-fill"></div></div>
       </div>
     </div>
   </header>
@@ -126,7 +282,7 @@
       <div class="welcome-hero card">
         <div class="welcome-top">
           <span class="badge badge-demo" data-i18n="welcomeBadge">100% Locale &amp; Privato</span>
-          <h2 class="welcome-title" data-i18n="welcomeTitle">Analizza il tuo portafoglio Trade Republic in pochi secondi</h2>
+          <h2 class="welcome-title" data-i18n="welcomeTitle">Analizza il tuo portafoglio investimenti in pochi secondi</h2>
           <p class="welcome-sub" data-i18n="welcomeSub">Trascina qui il file CSV esportato da Trade Republic (o da Google Sheets / pytr) per generare dashboard, rendimenti PMC/FIFO, Cassetto Fiscale e suggerimenti operativi.</p>
         </div>
 
@@ -139,7 +295,7 @@
           <div class="welcome-drop-cta">
             <span class="btn btn-primary">
               <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              <span data-i18n="uploadCsv">Importa CSV</span>
+              <span data-i18n="uploadCsv">Importa</span>
             </span>
           </div>
         </div>
@@ -202,6 +358,7 @@
 
     <!-- TAB 1: DASHBOARD -->
     <section id="tab-dashboard" class="tab-panel active">
+      <div id="dashUnmatchedBanner" class="unmatched-banner hidden" role="status"></div>
       <!-- Dashboard Customization Toolbar -->
       <div class="dash-toolbar">
         <div id="dashEditHint" class="dash-edit-hint hidden">
@@ -294,6 +451,7 @@
           </div>
         </div>
         <div id="portfolioQuoteConfig"></div>
+        <div id="portfolioHistoricalNote" class="portfolio-scope-note hidden"></div>
         <div class="table-wrap">
           <table class="data-table" id="tableOpenPositions"></table>
         </div>
@@ -334,6 +492,7 @@
             <input type="search" id="searchClosed" class="search-input" placeholder="Cerca titolo o ISIN..." />
           </div>
         </div>
+        <div id="closedUnmatchedBanner" class="unmatched-banner hidden" role="status" style="margin:12px 18px 0"></div>
         <div class="table-wrap">
           <table class="data-table" id="tableClosedTrades"></table>
         </div>
@@ -504,6 +663,13 @@
 
     <!-- TAB 8: SUGGERIMENTI (TRADE COACH & COSTI) -->
     <section id="tab-coach" class="tab-panel">
+      <div class="coach-top-bar">
+        <div id="coachScopeStrip" class="coach-scope-strip"></div>
+        <div id="coachLoadingBanner" class="coach-loading-banner hidden" role="status" aria-live="polite">
+          <span class="btn-spinner" aria-hidden="true"></span>
+          <span id="coachLoadingText">Ricalcolo suggerimenti...</span>
+        </div>
+      </div>
       <div class="kpi-grid kpi-grid-4" id="coachKpis"></div>
 
       <article class="card">
@@ -614,7 +780,7 @@
 
       <div class="modal-body">
         <div id="modalDropzone" class="dropzone" tabindex="0">
-          <input type="file" id="csvFileInput" accept=".csv,.tsv,.txt,text/csv" multiple hidden />
+          <input type="file" id="csvFileInput" accept=".csv,.tsv,.txt,.xlsx,.xls,.ods,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden />
           <div class="icon-badge tone-blue" style="margin:0 auto 10px">
             <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><path d="M12 10v6"/><path d="m9 13 3-3 3 3"/></svg>
           </div>
@@ -638,6 +804,13 @@
           <div class="preview-status">
             <span id="previewFormatBadge" class="badge badge-success"></span>
             <span id="previewRowsCount" class="preview-count"></span>
+          </div>
+
+          <div class="broker-select-row">
+            <label class="broker-select-label" for="importBrokerSelect" data-i18n="importBrokerLabel">Banca / Broker:</label>
+            <select id="importBrokerSelect" class="year-select broker-select"></select>
+            <input type="text" id="importBrokerCustom" class="quote-url-input hidden" placeholder="Nome banca..." />
+            <span id="importBrokerAutoHint" class="broker-auto-hint"></span>
           </div>
 
           <details id="columnMapperDetails" class="mapper-details">
@@ -664,7 +837,7 @@
       </div>
 
       <div class="modal-footer">
-        <span class="modal-version-hint">v1.0.0</span>
+        <span class="modal-version-hint">v1.1.0</span>
         <div style="display:flex;gap:10px;margin-left:auto">
           <button id="btnCancelImport" class="btn btn-secondary" type="button" data-i18n="cancelBtn">Annulla</button>
           <button id="btnConfirmImport" class="btn btn-primary" type="button" disabled data-i18n="confirmImportBtn">Conferma Importazione</button>
@@ -806,11 +979,32 @@
     </div>
   </div>
 
+  <!-- Data Completeness & Import Advisor Modal -->
+  <div id="completenessModal" class="modal-backdrop" aria-hidden="true">
+    <div class="modal-dialog picker-dialog" role="dialog" aria-modal="true" aria-labelledby="completenessModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="completenessModalTitle" data-i18n="compTitle">Verifica Completezza Dati</h2>
+          <p class="modal-sub" data-i18n="compSub">Controllo automatico dei file importati per garantire calcoli P&amp;L e Cassetto Fiscale affidabili.</p>
+        </div>
+        <button id="btnCloseCompleteness" class="btn-close" type="button" aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="completenessBody" class="comp-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCompContinue" class="btn btn-secondary" type="button" data-i18n="compContinue">Ho capito, continua</button>
+        <button id="btnCompImportNow" class="btn btn-primary" type="button" data-i18n="compImportNow">Importa file mancanti</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script defer src="js/icons.js"></script>
   <script defer src="js/i18n.js"></script>
+  <script defer src="js/xlsx.full.min.js"></script>
   <script defer src="js/parser.js"></script>
   <script defer src="js/engine.js"></script>
   <script defer src="js/charts.js"></script>
