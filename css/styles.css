@@ -970,20 +970,22 @@ body {
 .broker-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
+  gap: 4px;
+  padding: 1px 6px;
   border-radius: 999px;
-  font-size: 0.7rem;
-  font-weight: 700;
+  font-size: 0.64rem;
+  font-weight: 600;
+  line-height: 1.35;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  color: var(--text);
+  color: var(--text-muted);
   white-space: nowrap;
+  vertical-align: middle;
 }
 
 .broker-badge-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: var(--bank-color, var(--blue));
   flex-shrink: 0;
@@ -4224,4 +4226,610 @@ body {
   .welcome-title {
     font-size: 1.32rem;
   }
+}
+
+
+/* ============================================================
+   v1.2.0 — Direct Analysis Nav Tier, Drill-Down Dialog & Operatività Overhaul
+   ============================================================ */
+
+.nav-tier-analysis {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tab-analysis {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+/* Clickable KPI Cards (Drill-Down Affordance) */
+.kpi-card.kpi-drillable {
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.kpi-card.kpi-drillable:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent, var(--primary));
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+}
+
+.kpi-drill-cue {
+  position: absolute;
+  top: 10px;
+  right: 11px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  opacity: 0.45;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+  pointer-events: none;
+}
+
+.kpi-card.kpi-drillable:hover .kpi-drill-cue {
+  opacity: 1;
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+.dash-editing .kpi-card.kpi-drillable {
+  cursor: grab;
+  transform: none !important;
+}
+
+.dash-editing .kpi-drill-cue {
+  display: none;
+}
+
+/* Unified Drill-Down Dialog */
+.modal-dialog.drilldown-dialog {
+  width: min(1240px, 96vw);
+  max-width: 1240px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.drilldown-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  padding: 16px 22px;
+}
+
+.dd-table-wrap table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.dd-table-wrap th,
+.dd-table-wrap td {
+  padding: 8px 10px;
+  font-size: 0.82rem;
+}
+
+.dd-table-wrap td.dd-title-cell {
+  max-width: 260px;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.3;
+}
+
+.dd-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.dd-summary-item {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dd-summary-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.dd-summary-val {
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.dd-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dd-search {
+  min-width: 220px;
+  flex: 1;
+  max-width: 340px;
+  margin-left: auto;
+}
+
+.dd-table-wrap {
+  flex: 1;
+  overflow: auto;
+  max-height: 46vh;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.dd-table-wrap th.sortable {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.dd-table-wrap th.sortable:hover {
+  color: var(--primary);
+}
+
+.dd-row-clickable {
+  cursor: pointer;
+}
+
+.dd-row-clickable:hover td {
+  background: var(--bg-subtle);
+}
+
+.dd-sub-isin {
+  font-size: 0.72rem;
+  font-family: var(--mono);
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.dd-pct {
+  font-size: 0.78rem;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.badge-teal {
+  background: rgba(13, 148, 136, 0.14);
+  color: var(--teal);
+}
+
+/* Operatività Overhaul — 3-Layer Layout */
+.coach-summary-card {
+  margin-bottom: 16px;
+}
+
+.coach-summary-inner {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 22px;
+  flex-wrap: wrap;
+}
+
+.coach-score-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.coach-score-ring {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  line-height: 1;
+  border: 2px solid currentColor;
+  background: var(--bg-subtle);
+}
+
+.coach-score-ring.excellent { color: var(--emerald); }
+.coach-score-ring.good { color: var(--blue); }
+.coach-score-ring.warning { color: var(--amber); }
+.coach-score-ring.critical { color: var(--crimson); }
+.coach-score-ring.empty { color: var(--text-muted); }
+
+.coach-score-num {
+  font-size: 1.45rem;
+}
+
+.coach-score-max {
+  font-size: 0.66rem;
+  opacity: 0.75;
+  margin-top: 2px;
+}
+
+.coach-summary-copy {
+  flex: 1;
+  min-width: 240px;
+}
+
+.coach-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.coach-summary-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.coach-summary-text {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary, var(--text-muted));
+}
+
+/* Strengths vs Weaknesses */
+.coach-sw-card {
+  margin-top: 16px;
+  margin-bottom: 16px;
+}
+
+.coach-sw-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.coach-sw-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 860px) {
+  .coach-sw-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.coach-sw-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--bg-subtle);
+}
+
+.coach-sw-panel-win {
+  border-top: 3px solid var(--emerald);
+}
+
+.coach-sw-panel-loss {
+  border-top: 3px solid var(--crimson);
+}
+
+.coach-sw-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.coach-sw-panel-head h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.coach-sw-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+
+.coach-sw-dot.win { background: var(--emerald); }
+.coach-sw-dot.loss { background: var(--crimson); }
+
+.coach-sw-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coach-sw-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.coach-sw-row:hover {
+  border-color: var(--primary);
+  transform: translateX(2px);
+}
+
+.coach-sw-row-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.coach-sw-rank {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.coach-sw-asset {
+  min-width: 0;
+}
+
+.coach-sw-name {
+  font-weight: 700;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.coach-sw-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.coach-sw-row-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.coach-sw-val {
+  font-weight: 800;
+  font-size: 0.92rem;
+}
+
+.coach-sw-subval {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.coach-sw-empty {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+/* Behavior & Sectors Strip */
+.coach-behavior-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.coach-beh-chip {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.coach-beh-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.coach-beh-val {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.coach-beh-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+/* Sub-tabs inside Operatività */
+.coach-subtabs-wrap {
+  margin: 18px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.coach-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.coach-subtab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: -1px;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.coach-subtab:hover {
+  color: var(--text);
+}
+
+.coach-subtab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.coach-subtab-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.coach-subtab.active .coach-subtab-badge {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary);
+  border-color: rgba(37, 99, 235, 0.25);
+}
+
+.coach-subpanel {
+  display: none;
+}
+
+.coach-subpanel.active {
+  display: block;
+}
+
+.coach-holding-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+
+/* Global Contextual Back Navigation Bar & Compact Table Bank Tags */
+.nav-back-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.nav-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.nav-back-context {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.dd-bank-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 600;
+  line-height: 1.35;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+
+/* Semantic Movement Type Badges (Unified across Ledger, Drill-Down, Operatività & Preview) */
+.badge-buy {
+  background: rgba(14, 157, 88, 0.14);
+  color: #0b8047;
+}
+
+.badge-sell {
+  background: rgba(218, 68, 55, 0.14);
+  color: #c53024;
+}
+
+.badge-deposit {
+  background: rgba(37, 99, 235, 0.13);
+  color: #1d4ed8;
+}
+
+.badge-withdrawal {
+  background: rgba(99, 102, 241, 0.13);
+  color: #4338ca;
+}
+
+[data-theme="dark"] .badge-buy {
+  background: rgba(52, 211, 153, 0.16);
+  color: #34d399;
+}
+
+[data-theme="dark"] .badge-sell {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+[data-theme="dark"] .badge-deposit {
+  background: rgba(96, 165, 250, 0.16);
+  color: #60a5fa;
+}
+
+[data-theme="dark"] .badge-withdrawal {
+  background: rgba(165, 180, 252, 0.16);
+  color: #a5b4fc;
 }
